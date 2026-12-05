@@ -96,17 +96,74 @@ Antes de producción: reemplaza `ghcr.io/your-org`, `llm.your-domain.com` y el `
 
 ## 3. AWS (EKS)
 
-```bash
-aws login                                             # sesión en la cuenta destino (región us-east-2: la SCP bloquea el resto)
-cp deploy/aws/config.env.example deploy/aws/config.env   # completa tus valores
+> **Región: `us-east-2`.** La SCP de la Organization bloquea EKS/ECR/EC2/CloudFormation en las
+> demás regiones. Cuotas en us-east-2: Standard = 16 vCPU (`CPU_MAX=4` × m6i.xlarge),
+> G and VT (GPU) = solicitada 8 vCPU.
 
-./deploy/aws/01-setup-aws.sh        # ECR, Secrets Manager, clúster EKS (+ node group GPU si ENABLE_GPU=true)
+### 3.1 Preparar la máquina (una vez)
+
+```bash
+# Mac Apple Silicon: usa la AWS CLI de Homebrew (ARM). El instalador x86 de /usr/local/bin/aws
+# no funciona sin Rosetta y rompe también kubectl (aws eks get-token).
+brew install awscli eksctl kubectl helm gh argoproj/tap/kubectl-argo-rollouts
+which aws                              # debe ser /opt/homebrew/bin/aws
+
+gh repo clone ngonzanodev-blip/LLM-Autoscalable && cd LLM-Autoscalable
+make install && make test              # venv + tests del gateway
+
+aws login                              # sesión en la cuenta destino
+aws sts get-caller-identity            # comprueba la cuenta
+
+cp deploy/aws/config.env.example deploy/aws/config.env
+# edita deploy/aws/config.env: AWS_ACCOUNT_ID y LETSENCRYPT_EMAIL (región y tamaños ya vienen listos)
+```
+
+### 3.2 Desplegar (en orden)
+
+```bash
+./deploy/aws/01-setup-aws.sh        # ECR, Secrets Manager, clúster EKS (~20 min). Idempotente
 ./deploy/aws/02-install-platform.sh # Cluster Autoscaler, NGINX/NLB, Prometheus, adapter, VPA, Argo, cert-manager, ESO (+ GPU Operator)
-./deploy/aws/03-build-push.sh       # imágenes amd64 -> ECR
-./deploy/aws/04-deploy.sh           # overlay eks + despliegue (dominio automático nip.io)
-./deploy/aws/99-destroy.sh          # elimina el clúster
+./deploy/aws/03-build-push.sh       # imágenes -> ECR vía AWS CodeBuild (BUILD_MODE=local para construir en tu máquina)
+./deploy/aws/04-deploy.sh           # overlay eks + despliegue (dominio automático llm.<IP>.nip.io)
+```
+
+Si el clúster **ya existe** (creado desde otra máquina), basta con conectar `kubectl`:
+
+```bash
+aws eks update-kubeconfig --name llm-prod --region us-east-2
+kubectl get nodes -L role,node.kubernetes.io/instance-type
+```
+
+### 3.3 Operación
+
+```bash
+# API key del gateway (guardada en Secrets Manager)
+aws secretsmanager get-secret-value --secret-id llm-gateway/api-keys --region us-east-2 \
+  --query SecretString --output text
+
+kubectl -n llm get pods,hpa,vpa                          # estado y autoscaling
+kubectl argo rollouts get rollout llm-gateway -n llm     # canary
+
+# Build de imágenes: estado / logs en CodeBuild
+aws codebuild list-builds-for-project --project-name llm-image-build --region us-east-2 --max-items 1
+aws logs tail /aws/codebuild/llm-image-build --region us-east-2 --since 1h
+
+# Cuota de GPU (Running On-Demand G and VT instances)
+aws service-quotas get-service-quota --service-code ec2 --quota-code L-DB2E81BA \
+  --region us-east-2 --query Quota.Value
+
+./deploy/aws/99-destroy.sh          # elimina el clúster (~0,55 USD/h encendido). ECR y secretos se conservan
 ```
 
 **Dos fases**: con `ENABLE_GPU=false` todo corre en CPU (Ollama en CPU) para validar HPA, VPA,
 canary y anti-affinity. Cuando se aprueba la cuota *Running On-Demand G and VT instances*,
 pon `ENABLE_GPU=true` y re-ejecuta 01, 02 y 04: se añade el node group `g5.xlarge` y el GPU Operator.
+
+### 3.4 Estado actual (2026-12-05)
+
+- [x] 01 — clúster `llm-prod` creado en us-east-2 (2 × m6i.xlarge), ECR, Secrets Manager
+- [ ] 02 — plataforma
+- [ ] 03 — imágenes: el build de `llm-inference` falló en CodeBuild durante `ollama pull`
+      (tras "verifying sha256 digest"); `llm-gateway` aún no se subió. Diagnosticar y relanzar
+- [ ] 04 — despliegue
+- [ ] GPU — pendiente de aprobación de cuota en us-east-2
