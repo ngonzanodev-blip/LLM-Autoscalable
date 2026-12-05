@@ -1,0 +1,30 @@
+prometheus:
+  prometheusSpec:
+    # Descubre ServiceMonitors/PodMonitors/PrometheusRules de cualquier namespace con label release.
+    serviceMonitorSelector:
+      matchLabels:
+        release: kube-prometheus-stack
+    podMonitorSelector:
+      matchLabels:
+        release: kube-prometheus-stack
+    ruleSelector:
+      matchLabels:
+        release: kube-prometheus-stack
+    serviceMonitorNamespaceSelector: {}
+    podMonitorNamespaceSelector: {}
+    ruleNamespaceSelector: {}
+    retention: 15d
+
+# Expone las etiquetas de nodo necesarias para el KPI de costo por tipo de instancia.
+kube-state-metrics:
+  metricLabelsAllowlist:
+    - nodes=[node.kubernetes.io/instance-type,role,nvidia.com/gpu.present]
+
+grafana:
+  enabled: true
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      # Carga dashboards (ConfigMaps) de cualquier namespace, p.ej. llm-kpis en `llm`.
+      searchNamespace: ALL

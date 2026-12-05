@@ -1,0 +1,21 @@
+# Fase 1 (sin GPU): Ollama en CPU sobre los nodos m6i.
+# JSON6902: en CRDs (Rollout) un strategic merge reemplazaría la lista de containers.
+- op: remove
+  path: /spec/template/spec/nodeSelector
+- op: remove
+  path: /spec/template/spec/tolerations
+- op: replace
+  path: /spec/template/spec/containers/0/resources
+  value:
+    requests:
+      cpu: "2"
+      memory: 6Gi
+    limits:
+      memory: 10Gi
+# Sin GPU la RAM no alcanza para los 4 modelos a la vez: Ollama los alterna bajo demanda.
+- op: replace
+  path: /spec/template/spec/containers/0/env/1/value
+  value: "1"
+- op: replace
+  path: /spec/template/spec/containers/0/env/6/value
+  value: "llama3.2"

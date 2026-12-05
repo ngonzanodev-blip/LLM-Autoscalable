@@ -1,0 +1,47 @@
+# Criterios de promoción/rollback automático del canary (Argo Rollouts + Prometheus).
+# Si cualquier métrica falla `failureLimit` veces, el rollout se aborta y vuelve al stable.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: llm-canary-health
+spec:
+  args:
+    - name: canary-hash
+    - name: namespace
+    - name: job
+    - name: prometheus-url
+      value: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+  metrics:
+    # 1) Tasa de éxito >= 99%
+    - name: success-rate
+      interval: 1m
+      failureLimit: 2
+      # Sin tráfico (NaN) no se considera fallo.
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] >= 0.99
+      provider:
+        prometheus:
+          address: "{{args.prometheus-url}}"
+          query: |
+            sum(rate(llm_requests_total{namespace="{{args.namespace}}",job="{{args.job}}",rollouts_pod_template_hash=~"{{args.canary-hash}}",status="ok"}[2m]))
+            /
+            sum(rate(llm_requests_total{namespace="{{args.namespace}}",job="{{args.job}}",rollouts_pod_template_hash=~"{{args.canary-hash}}"}[2m]))
+    # 2) Latencia p95 por debajo de 30s (respuestas no-streaming)
+    - name: p95-latency
+      interval: 1m
+      failureLimit: 2
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] < 30
+      provider:
+        prometheus:
+          address: "{{args.prometheus-url}}"
+          query: |
+            histogram_quantile(0.95, sum by (le) (rate(llm_request_duration_seconds_bucket{namespace="{{args.namespace}}",job="{{args.job}}",rollouts_pod_template_hash=~"{{args.canary-hash}}",stream="false"}[5m])))
+    # 3) Tiempo hasta primer token p95 por debajo de 5s (experiencia en streaming)
+    - name: p95-ttft
+      interval: 1m
+      failureLimit: 2
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] < 5
+      provider:
+        prometheus:
+          address: "{{args.prometheus-url}}"
+          query: |
+            histogram_quantile(0.95, sum by (le) (rate(llm_time_to_first_token_seconds_bucket{namespace="{{args.namespace}}",job="{{args.job}}",rollouts_pod_template_hash=~"{{args.canary-hash}}"}[5m])))

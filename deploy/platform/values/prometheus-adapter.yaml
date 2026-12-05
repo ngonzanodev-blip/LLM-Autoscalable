@@ -1,0 +1,44 @@
+# prometheus-adapter: traduce series de Prometheus a las APIs que consume el HPA
+#   custom.metrics.k8s.io   -> métricas por pod (type: Pods)
+#   external.metrics.k8s.io -> métricas agregadas (type: External)
+#
+# helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+prometheus:
+  url: http://kube-prometheus-stack-prometheus.monitoring.svc
+  port: 9090
+
+rules:
+  default: false
+  custom:
+    # Uso de GPU por pod (DCGM exporter del GPU Operator) -> HPA de inference.
+    - seriesQuery: 'DCGM_FI_DEV_GPU_UTIL{namespace!="",pod!=""}'
+      resources:
+        overrides:
+          namespace: { resource: namespace }
+          pod: { resource: pod }
+      name:
+        matches: "DCGM_FI_DEV_GPU_UTIL"
+        as: "gpu_utilization"
+      metricsQuery: 'avg(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)'
+
+    # Peticiones en curso por pod del gateway -> HPA del gateway.
+    - seriesQuery: 'llm_inflight_requests{namespace!="",pod!=""}'
+      resources:
+        overrides:
+          namespace: { resource: namespace }
+          pod: { resource: pod }
+      name:
+        matches: "llm_inflight_requests"
+        as: "llm_inflight_requests"
+      metricsQuery: 'sum(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)'
+
+  external:
+    # Total de peticiones en curso en todos los gateways del namespace -> HPA de inference.
+    - seriesQuery: 'llm_inflight_requests{namespace!=""}'
+      resources:
+        overrides:
+          namespace: { resource: namespace }
+      name:
+        matches: "llm_inflight_requests"
+        as: "llm_gateway_inflight_total"
+      metricsQuery: 'sum(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)'

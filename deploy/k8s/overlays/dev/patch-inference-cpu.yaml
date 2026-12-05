@@ -1,0 +1,30 @@
+# Ollama en CPU: sin GPU, sin taints/nodeSelector GPU y sin anti-affinity estricta
+# (un clúster local suele tener un único nodo).
+# JSON6902 (no strategic merge): en CRDs como Rollout, un merge sobre `containers`
+# reemplazaría la lista completa.
+- op: remove
+  path: /spec/template/spec/nodeSelector
+- op: remove
+  path: /spec/template/spec/tolerations
+- op: remove
+  path: /spec/template/spec/affinity
+- op: replace
+  path: /spec/template/spec/containers/0/resources
+  value:
+    requests:
+      cpu: "1"
+      memory: 3Gi
+    limits:
+      memory: 6Gi
+- op: replace
+  path: /spec/strategy/canary/steps
+  value:
+    - setWeight: 50
+    - pause: { duration: 1m }
+# Sin GPU la RAM no alcanza para los 4 modelos a la vez: Ollama los alterna bajo demanda.
+- op: replace
+  path: /spec/template/spec/containers/0/env/1/value
+  value: "1"
+- op: replace
+  path: /spec/template/spec/containers/0/env/6/value
+  value: "llama3.2"

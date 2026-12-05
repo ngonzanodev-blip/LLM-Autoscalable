@@ -1,0 +1,31 @@
+# NVIDIA GPU Operator: instala y gestiona en cada nodo GPU:
+#  - driver NVIDIA (contenedorizado), container toolkit (runtime nvidia en containerd)
+#  - device plugin  -> expone el recurso `nvidia.com/gpu` al scheduler
+#  - GPU Feature Discovery -> etiquetas `nvidia.com/gpu.present`, `nvidia.com/gpu.product`...
+#  - DCGM exporter -> métricas Prometheus (DCGM_FI_DEV_GPU_UTIL, memoria, temperatura...)
+#
+# helm repo add nvidia https://helm.ngc.nvidia.com/nvidia
+driver:
+  # Pon false si la AMI/imagen del nodo ya trae driver (p.ej. EKS GPU AMI).
+  enabled: true
+toolkit:
+  enabled: true
+devicePlugin:
+  enabled: true
+gfd:
+  enabled: true
+nfd:
+  enabled: true
+dcgmExporter:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+    # Conserva las etiquetas pod/namespace del pod que usa la GPU (no las del exporter),
+    # necesarias para que el HPA asocie la métrica a cada réplica de inferencia.
+    honorLabels: true
+    additionalLabels:
+      release: kube-prometheus-stack
+# MIG (A100/H100): "single" o "mixed" para particionar GPUs entre réplicas.
+mig:
+  strategy: none

@@ -1,0 +1,48 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: llm
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: llm-platform
+    includeSelectors: false
+
+# Enseña a kustomize a reemplazar imágenes/réplicas dentro de Argo Rollouts.
+components:
+  - ../components/argo-rollouts
+
+resources:
+  - namespace.yaml
+  # Gateway (FastAPI, CPU)
+  - gateway/configmap.yaml
+  - gateway/serviceaccount.yaml
+  - gateway/rollout.yaml
+  - gateway/services.yaml
+  - gateway/ingress.yaml
+  - gateway/hpa.yaml
+  - gateway/vpa.yaml
+  - gateway/pdb.yaml
+  - gateway/networkpolicy.yaml
+  - gateway/podmonitor.yaml
+  # Inference (Ollama, GPU)
+  - inference/serviceaccount.yaml
+  - inference/rollout.yaml
+  - inference/service.yaml
+  - inference/hpa.yaml
+  - inference/vpa.yaml
+  - inference/pdb.yaml
+  - inference/networkpolicy.yaml
+  # Canary analysis (Argo Rollouts)
+  - analysis/analysis-template.yaml
+  # KPIs: recording rules + dashboard Grafana
+  - observability/prometheusrule.yaml
+  - observability/grafana-dashboard.yaml
+
+images:
+  - name: llm-gateway
+    newName: ghcr.io/your-org/llm-gateway
+    newTag: 1.0.0
+  - name: llm-inference
+    newName: ghcr.io/your-org/llm-inference
+    newTag: multi-v1

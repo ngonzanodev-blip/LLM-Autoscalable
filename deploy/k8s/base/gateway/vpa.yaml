@@ -1,0 +1,27 @@
+# VPA del gateway: ajusta requests de CPU/memoria al consumo real (right-sizing).
+# Compatible con el HPA porque este escala por una métrica custom, no por CPU/memoria.
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: llm-gateway
+spec:
+  targetRef:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: llm-gateway
+  updatePolicy:
+    # "Recreate": aplica recomendaciones expulsando pods (respeta el PDB).
+    # En K8s >= 1.33 con VPA >= 1.4 puedes usar "InPlaceOrRecreate" (sin reinicio).
+    updateMode: Recreate
+    minReplicas: 2
+  resourcePolicy:
+    containerPolicies:
+      - containerName: gateway
+        controlledResources: ["cpu", "memory"]
+        controlledValues: RequestsAndLimits
+        minAllowed:
+          cpu: 100m
+          memory: 128Mi
+        maxAllowed:
+          cpu: "2"
+          memory: 2Gi

@@ -1,0 +1,1231 @@
+# Dashboard de Grafana con los KPIs. El sidecar de Grafana (kube-prometheus-stack) carga
+# automáticamente los ConfigMaps con la etiqueta grafana_dashboard="1".
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm-kpis-dashboard
+  labels:
+    grafana_dashboard: "1"
+data:
+  llm-kpis.json: |
+    {
+     "title": "LLM Autoscalable — KPIs",
+     "uid": "llm-kpis",
+     "schemaVersion": 39,
+     "version": 1,
+     "refresh": "30s",
+     "time": {
+      "from": "now-1h",
+      "to": "now"
+     },
+     "tags": [
+      "llm",
+      "kpi"
+     ],
+     "panels": [
+      {
+       "id": 1000,
+       "type": "row",
+       "title": "KPIs obligatorios",
+       "collapsed": false,
+       "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+       },
+       "panels": []
+      },
+      {
+       "id": 1,
+       "type": "stat",
+       "title": "Tokens/s por pod de inferencia",
+       "description": "Tokens generados por segundo / réplicas de inferencia listas",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:tokens_per_second:per_inference_pod{namespace=\"$namespace\"}",
+         "legendFormat": ""
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none",
+         "decimals": 1
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+       }
+      },
+      {
+       "id": 2,
+       "type": "stat",
+       "title": "Latencia P50",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 3,
+        "h": 4
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:request_latency_seconds{namespace=\"$namespace\",quantile=\"0.5\"}",
+         "legendFormat": ""
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "s"
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+       }
+      },
+      {
+       "id": 3,
+       "type": "stat",
+       "title": "Latencia P90",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 7,
+        "y": 1,
+        "w": 3,
+        "h": 4
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:request_latency_seconds{namespace=\"$namespace\",quantile=\"0.9\"}",
+         "legendFormat": ""
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "s"
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+       }
+      },
+      {
+       "id": 4,
+       "type": "stat",
+       "title": "Latencia P99",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 10,
+        "y": 1,
+        "w": 3,
+        "h": 4
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:request_latency_seconds{namespace=\"$namespace\",quantile=\"0.99\"}",
+         "legendFormat": ""
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "s",
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           },
+           {
+            "color": "orange",
+            "value": 30
+           },
+           {
+            "color": "red",
+            "value": 60
+           }
+          ]
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+       }
+      },
+      {
+       "id": 5,
+       "type": "stat",
+       "title": "GPU Utilization",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 13,
+        "y": 1,
+        "w": 3,
+        "h": 4
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:gpu_utilization:avg{namespace=\"$namespace\"}",
+         "legendFormat": ""
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "percent",
+         "thresholds": {
+          "mode": "absolute",
+          "steps": [
+           {
+            "color": "green",
+            "value": null
+           },
+           {
+            "color": "orange",
+            "value": 70
+           },
+           {
+            "color": "red",
+            "value": 90
+           }
+          ]
+         }
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+       }
+      },
+      {
+       "id": 6,
+       "type": "stat",
+       "title": "Throughput",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 3,
+        "h": 4
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:throughput_rps{namespace=\"$namespace\"}",
+         "legendFormat": ""
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "reqps",
+         "decimals": 2
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+       }
+      },
+      {
+       "id": 7,
+       "type": "stat",
+       "title": "Costo GPU nodes / hora",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 19,
+        "y": 1,
+        "w": 3,
+        "h": 4
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:gpu_nodes_cost_usd_per_hour",
+         "legendFormat": ""
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "currencyUSD",
+         "decimals": 2
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+       }
+      },
+      {
+       "id": 8,
+       "type": "stat",
+       "title": "USD / 1M tokens",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 22,
+        "y": 1,
+        "w": 2,
+        "h": 4
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:cost_per_million_tokens_usd",
+         "legendFormat": ""
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "currencyUSD",
+         "decimals": 2
+        },
+        "overrides": []
+       },
+       "options": {
+        "reduceOptions": {
+         "calcs": [
+          "lastNotNull"
+         ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+       }
+      },
+      {
+       "id": 1005,
+       "type": "row",
+       "title": "Tokens/s",
+       "collapsed": false,
+       "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+       },
+       "panels": []
+      },
+      {
+       "id": 9,
+       "type": "timeseries",
+       "title": "Tokens/s por pod de inferencia y total",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:tokens_per_second:per_inference_pod{namespace=\"$namespace\"}",
+         "legendFormat": "por pod de inferencia"
+        },
+        {
+         "refId": "B",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:tokens_per_second{namespace=\"$namespace\"}",
+         "legendFormat": "total servido"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 10,
+       "type": "timeseries",
+       "title": "Tokens/s por pod de gateway",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:tokens_per_second:by_gateway_pod{namespace=\"$namespace\"}",
+         "legendFormat": "{{pod}}"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 11,
+       "type": "timeseries",
+       "title": "Velocidad de generación por modelo (tokens/s por petición, P50)",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:generation_tokens_per_second:p50{namespace=\"$namespace\"}",
+         "legendFormat": "{{model}}"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 12,
+       "type": "timeseries",
+       "title": "Tokens/s por modelo",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:tokens_per_second:by_model{namespace=\"$namespace\"}",
+         "legendFormat": "{{model}}"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 1022,
+       "type": "row",
+       "title": "Latencia",
+       "collapsed": false,
+       "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 1
+       },
+       "panels": []
+      },
+      {
+       "id": 13,
+       "type": "timeseries",
+       "title": "Latencia de petición P50 / P90 / P99",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:request_latency_seconds{namespace=\"$namespace\",quantile=\"0.5\"}",
+         "legendFormat": "P50"
+        },
+        {
+         "refId": "B",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:request_latency_seconds{namespace=\"$namespace\",quantile=\"0.9\"}",
+         "legendFormat": "P90"
+        },
+        {
+         "refId": "C",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:request_latency_seconds{namespace=\"$namespace\",quantile=\"0.99\"}",
+         "legendFormat": "P99"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "s"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 14,
+       "type": "timeseries",
+       "title": "Tiempo al primer token (streaming) P50 / P90 / P99",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 12,
+        "y": 23,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:time_to_first_token_seconds{namespace=\"$namespace\",quantile=\"0.5\"}",
+         "legendFormat": "P50"
+        },
+        {
+         "refId": "B",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:time_to_first_token_seconds{namespace=\"$namespace\",quantile=\"0.9\"}",
+         "legendFormat": "P90"
+        },
+        {
+         "refId": "C",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:time_to_first_token_seconds{namespace=\"$namespace\",quantile=\"0.99\"}",
+         "legendFormat": "P99"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "s"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 15,
+       "type": "timeseries",
+       "title": "Latencia P99 por modelo",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 24,
+        "h": 7
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:request_latency_seconds:by_model{namespace=\"$namespace\",quantile=\"0.99\"}",
+         "legendFormat": "{{model}}"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "s"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 1038,
+       "type": "row",
+       "title": "GPU y throughput",
+       "collapsed": false,
+       "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 24,
+        "h": 1
+       },
+       "panels": []
+      },
+      {
+       "id": 16,
+       "type": "timeseries",
+       "title": "GPU Utilization por pod",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:gpu_utilization:by_pod{namespace=\"$namespace\"}",
+         "legendFormat": "{{pod}}"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "percent"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 17,
+       "type": "timeseries",
+       "title": "Memoria GPU usada por pod",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 12,
+        "y": 39,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:gpu_memory_used_ratio:by_pod{namespace=\"$namespace\"}",
+         "legendFormat": "{{pod}}"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "percentunit"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 18,
+       "type": "timeseries",
+       "title": "Throughput (req/s) por modelo",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:throughput_rps:by_model{namespace=\"$namespace\"}",
+         "legendFormat": "{{model}}"
+        },
+        {
+         "refId": "B",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:throughput_rps{namespace=\"$namespace\"}",
+         "legendFormat": "total"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "reqps"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 19,
+       "type": "timeseries",
+       "title": "Errores y rechazos (429)",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 12,
+        "y": 47,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:error_ratio{namespace=\"$namespace\"}",
+         "legendFormat": "ratio de error"
+        },
+        {
+         "refId": "B",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "sum(rate(llm_rejected_requests_total{namespace=\"$namespace\"}[1m]))",
+         "legendFormat": "429/s"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 1055,
+       "type": "row",
+       "title": "Autoscaling y costo",
+       "collapsed": false,
+       "gridPos": {
+        "x": 0,
+        "y": 55,
+        "w": 24,
+        "h": 1
+       },
+       "panels": []
+      },
+      {
+       "id": 20,
+       "type": "timeseries",
+       "title": "Réplicas (HPA): actuales vs deseadas",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "kube_horizontalpodautoscaler_status_current_replicas{namespace=\"$namespace\"}",
+         "legendFormat": "{{horizontalpodautoscaler}} actual"
+        },
+        {
+         "refId": "B",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "kube_horizontalpodautoscaler_status_desired_replicas{namespace=\"$namespace\"}",
+         "legendFormat": "{{horizontalpodautoscaler}} deseado"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 21,
+       "type": "timeseries",
+       "title": "Peticiones en curso (señal del HPA)",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "sum by (pod) (llm_inflight_requests{namespace=\"$namespace\"})",
+         "legendFormat": "{{pod}}"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 22,
+       "type": "timeseries",
+       "title": "Costo estimado por hora",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 0,
+        "y": 64,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:gpu_nodes_cost_usd_per_hour",
+         "legendFormat": "GPU nodes"
+        },
+        {
+         "refId": "B",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:cluster_cost_usd_per_hour",
+         "legendFormat": "clúster total"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "currencyUSD"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      },
+      {
+       "id": 23,
+       "type": "timeseries",
+       "title": "Nodos por tipo de instancia",
+       "description": "",
+       "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+       },
+       "gridPos": {
+        "x": 12,
+        "y": 64,
+        "w": 12,
+        "h": 8
+       },
+       "targets": [
+        {
+         "refId": "A",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
+         "expr": "llm:nodes:count_by_instance_type",
+         "legendFormat": "{{instance_type}}"
+        }
+       ],
+       "fieldConfig": {
+        "defaults": {
+         "unit": "none"
+        },
+        "overrides": []
+       },
+       "options": {
+        "legend": {
+         "displayMode": "table",
+         "placement": "bottom",
+         "calcs": [
+          "mean",
+          "max",
+          "lastNotNull"
+         ]
+        }
+       }
+      }
+     ],
+     "templating": {
+      "list": [
+       {
+        "name": "datasource",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": {}
+       },
+       {
+        "name": "namespace",
+        "type": "query",
+        "datasource": {
+         "type": "prometheus",
+         "uid": "${datasource}"
+        },
+        "query": "label_values(llm_requests_total, namespace)",
+        "refresh": 2,
+        "current": {
+         "text": "llm",
+         "value": "llm"
+        }
+       }
+      ]
+     }
+    }

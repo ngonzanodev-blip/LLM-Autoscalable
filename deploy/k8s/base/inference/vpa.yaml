@@ -1,0 +1,26 @@
+# VPA de inferencia en modo recomendación ("Off").
+# No dejamos que expulse pods GPU automáticamente: cada reinicio implica recargar el
+# modelo en VRAM (minutos sin capacidad). Las recomendaciones se revisan con:
+#   kubectl -n llm describe vpa llm-inference
+# y se aplican en el manifiesto vía un despliegue canary. La GPU NO la gestiona el VPA.
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: llm-inference
+spec:
+  targetRef:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: llm-inference
+  updatePolicy:
+    updateMode: "Off"
+  resourcePolicy:
+    containerPolicies:
+      - containerName: ollama
+        controlledResources: ["cpu", "memory"]
+        minAllowed:
+          cpu: "1"
+          memory: 4Gi
+        maxAllowed:
+          cpu: "8"
+          memory: 32Gi

@@ -1,0 +1,128 @@
+# Gateway como Argo Rollout (en vez de Deployment) para habilitar Canary Deployments
+# con división de tráfico real en NGINX Ingress y análisis automático en Prometheus.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: llm-gateway
+  labels:
+    app.kubernetes.io/name: llm-gateway
+    app.kubernetes.io/component: gateway
+spec:
+  # Sin `replicas`: las réplicas las gestiona el HPA.
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llm-gateway
+  strategy:
+    canary:
+      stableService: llm-gateway-stable
+      canaryService: llm-gateway-canary
+      trafficRouting:
+        nginx:
+          stableIngress: llm-gateway
+      # Análisis en background desde el primer paso: si el canary degrada
+      # (errores o latencia), Argo hace rollback automático.
+      analysis:
+        startingStep: 1
+        templates:
+          - templateName: llm-canary-health
+        args:
+          - name: canary-hash
+            valueFrom:
+              podTemplateHashValue: Latest
+          - name: namespace
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+          - name: job
+            value: llm-gateway
+      steps:
+        - setWeight: 10
+        - pause: { duration: 5m }
+        - setWeight: 25
+        - pause: { duration: 5m }
+        - setWeight: 50
+        - pause: { duration: 10m }
+        - setWeight: 100
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: llm-gateway
+        app.kubernetes.io/component: gateway
+    spec:
+      serviceAccountName: llm-gateway
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      # --- Pod Anti-Affinity ---
+      # Preferimos no colocar dos gateways en el mismo nodo (HA ante caída de nodo),
+      # sin bloquear el scale-out cuando hay más réplicas que nodos.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: llm-gateway
+      # Reparto equilibrado entre zonas de disponibilidad.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: llm-gateway
+      containers:
+        - name: gateway
+          image: llm-gateway
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: llm-gateway-config
+            # API keys: Secret gestionado por External Secrets / Sealed Secrets.
+            - secretRef:
+                name: llm-gateway-secrets
+                optional: true
+          # Requests iniciales; VPA los ajusta con el consumo real.
+          # Sin CPU limit a propósito: evita throttling (CFS) en picos de serialización/streaming.
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          lifecycle:
+            # Da tiempo a que el endpoint salga del Service/Ingress antes del SIGTERM.
+            preStop:
+              exec:
+                command: ["sleep", "10"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

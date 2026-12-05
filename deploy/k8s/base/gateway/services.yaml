@@ -1,0 +1,29 @@
+# Argo Rollouts reescribe los selectores de estos Services para apuntar
+# a los pods stable / canary respectivamente durante un despliegue.
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-gateway-stable
+  labels:
+    app.kubernetes.io/name: llm-gateway
+spec:
+  selector:
+    app.kubernetes.io/name: llm-gateway
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-gateway-canary
+  labels:
+    app.kubernetes.io/name: llm-gateway
+spec:
+  selector:
+    app.kubernetes.io/name: llm-gateway
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

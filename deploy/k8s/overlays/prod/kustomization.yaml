@@ -1,0 +1,52 @@
+# PROD: clúster con nodos GPU NVIDIA (GPU Operator instalado).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: llm
+
+resources:
+  - ../../base
+  - external-secret.yaml
+
+components:
+  - ../../components/argo-rollouts
+
+# Fija versiones inmutables (idealmente por digest @sha256 desde CI).
+images:
+  - name: ghcr.io/your-org/llm-gateway
+    newTag: 1.0.0
+  - name: ghcr.io/your-org/llm-inference
+    newTag: multi-v1
+
+configMapGenerator:
+  - name: llm-gateway-config
+    behavior: merge
+    literals:
+      - LLM_APP_VERSION=1.0.0
+
+patches:
+  - target: { kind: HorizontalPodAutoscaler, name: llm-gateway }
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 30
+  - target: { kind: HorizontalPodAutoscaler, name: llm-inference }
+    patch: |-
+      # 2 réplicas mínimas para HA (en nodos/zonas distintas por la anti-affinity).
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 10
+  - target: { kind: Ingress, name: llm-gateway }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: llm.your-domain.com
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: llm.your-domain.com

@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm-gateway-config
+data:
+  LLM_ENVIRONMENT: "prod"
+  LLM_LOG_LEVEL: "INFO"
+  LLM_BACKEND: "ollama"
+  LLM_BACKEND_URL: "http://llm-inference:11434"
+  LLM_DEFAULT_MODEL: "llama3.2"
+  # Familias open-source: Llama 3, Gemma, Mistral, Qwen (incluidas en la imagen de inference).
+  LLM_ALLOWED_MODELS: '["llama3.2","gemma3:4b","mistral","qwen2.5:7b"]'
+  LLM_MODEL_ALIASES: '{"llama3":"llama3.2","gemma":"gemma3:4b","mistral":"mistral","qwen":"qwen2.5:7b"}'
+  # Capacidad por pod de gateway. El HPA apunta a ~60% de este valor.
+  LLM_MAX_CONCURRENCY: "32"
+  LLM_QUEUE_TIMEOUT_S: "2"
+  LLM_REQUEST_TIMEOUT_S: "300"
+  LLM_MAX_TOKENS_LIMIT: "2048"

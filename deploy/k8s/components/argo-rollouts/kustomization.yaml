@@ -1,0 +1,6 @@
+# Component compartido: enseña a kustomize a transformar imágenes, réplicas y
+# referencias de nombre dentro de Argo Rollouts. Se incluye en base y en cada overlay.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configurations:
+  - rollout-transform.yaml

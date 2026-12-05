@@ -1,0 +1,45 @@
+# Basado en https://argo-rollouts.readthedocs.io/en/stable/features/kustomize/
+images:
+  - path: spec/template/spec/containers/image
+    kind: Rollout
+  - path: spec/template/spec/initContainers/image
+    kind: Rollout
+replicas:
+  - path: spec/replicas
+    kind: Rollout
+nameReference:
+  - kind: ConfigMap
+    version: v1
+    fieldSpecs:
+      - path: spec/template/spec/volumes/configMap/name
+        kind: Rollout
+      - path: spec/template/spec/containers/env/valueFrom/configMapKeyRef/name
+        kind: Rollout
+      - path: spec/template/spec/containers/envFrom/configMapRef/name
+        kind: Rollout
+  - kind: Secret
+    version: v1
+    fieldSpecs:
+      - path: spec/template/spec/containers/envFrom/secretRef/name
+        kind: Rollout
+  - kind: Service
+    version: v1
+    fieldSpecs:
+      - path: spec/strategy/canary/canaryService
+        kind: Rollout
+      - path: spec/strategy/canary/stableService
+        kind: Rollout
+  - kind: Ingress
+    group: networking.k8s.io
+    version: v1
+    fieldSpecs:
+      - path: spec/strategy/canary/trafficRouting/nginx/stableIngress
+        kind: Rollout
+  - kind: AnalysisTemplate
+    group: argoproj.io
+    version: v1alpha1
+    fieldSpecs:
+      - path: spec/strategy/canary/analysis/templates/templateName
+        kind: Rollout
+      - path: spec/strategy/canary/steps/analysis/templates/templateName
+        kind: Rollout

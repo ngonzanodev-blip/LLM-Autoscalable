@@ -1,0 +1,178 @@
+# KPIs obligatorios como recording rules de Prometheus (se recalculan cada 30 s).
+#
+#   KPI                                  Serie
+#   -----------------------------------  -----------------------------------------------
+#   Tokens/s servidos por pod            llm:tokens_per_second:per_inference_pod
+#                                        llm:tokens_per_second:by_gateway_pod
+#                                        llm:generation_tokens_per_second:p50 (velocidad por petición)
+#   Latencia P50 / P90 / P99             llm:request_latency_seconds{quantile="0.5|0.9|0.99"}
+#                                        llm:time_to_first_token_seconds{quantile=...}
+#   GPU Utilization                      llm:gpu_utilization:avg / :by_pod
+#   Throughput (req/s)                   llm:throughput_rps / :by_model
+#   Costo estimado por hora (GPU nodes)  llm:gpu_nodes_cost_usd_per_hour
+#                                        llm:cost_per_million_tokens_usd
+#
+# Fuentes: métricas del gateway (PodMonitor), DCGM exporter (GPU Operator) y kube-state-metrics.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: llm-kpis
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    # ------------------------------------------------------------------ Throughput / tokens
+    - name: llm-kpis.throughput
+      interval: 30s
+      rules:
+        - record: llm:throughput_rps
+          expr: sum by (namespace) (rate(llm_requests_total{job="llm-gateway"}[1m]))
+        - record: llm:throughput_rps:by_model
+          expr: sum by (namespace, model) (rate(llm_requests_total{job="llm-gateway"}[1m]))
+        # "or ... * 0": sin errores el ratio es 0 (no una serie vacía).
+        - record: llm:error_ratio
+          expr: |
+            (
+              sum by (namespace) (rate(llm_requests_total{job="llm-gateway",status!="ok"}[5m]))
+              or
+              sum by (namespace) (rate(llm_requests_total{job="llm-gateway"}[5m])) * 0
+            )
+            /
+            sum by (namespace) (rate(llm_requests_total{job="llm-gateway"}[5m]))
+        # Peticiones rechazadas por saturación (429) sobre el total recibido.
+        - record: llm:rejected_ratio
+          expr: |
+            sum by (namespace) (rate(llm_rejected_requests_total{job="llm-gateway"}[5m]))
+            /
+            (
+              sum by (namespace) (rate(llm_rejected_requests_total{job="llm-gateway"}[5m]))
+              + sum by (namespace) (rate(llm_requests_total{job="llm-gateway"}[5m]))
+            )
+        - record: llm:tokens_per_second
+          expr: sum by (namespace) (rate(llm_tokens_total{job="llm-gateway",type="completion"}[1m]))
+        - record: llm:tokens_per_second:by_model
+          expr: sum by (namespace, model) (rate(llm_tokens_total{job="llm-gateway",type="completion"}[1m]))
+        - record: llm:tokens_per_second:by_gateway_pod
+          expr: sum by (namespace, pod) (rate(llm_tokens_total{job="llm-gateway",type="completion"}[1m]))
+        - record: llm:inference_ready_pods
+          expr: sum by (namespace) (kube_pod_status_ready{condition="true",pod=~"llm-inference-.*"})
+        # Tokens/s servidos por cada réplica de inferencia (GPU): total / réplicas listas.
+        - record: llm:tokens_per_second:per_inference_pod
+          expr: llm:tokens_per_second / on (namespace) clamp_min(llm:inference_ready_pods, 1)
+        # Velocidad de decodificación del modelo por petición (tokens/s), mediana y P10.
+        - record: llm:generation_tokens_per_second:p50
+          expr: histogram_quantile(0.50, sum by (namespace, model, le) (rate(llm_generation_tokens_per_second_bucket[5m])))
+        - record: llm:generation_tokens_per_second:p10
+          expr: histogram_quantile(0.10, sum by (namespace, model, le) (rate(llm_generation_tokens_per_second_bucket[5m])))
+
+    # ------------------------------------------------------------------ Latencia
+    - name: llm-kpis.latency
+      interval: 30s
+      rules:
+        - record: llm:request_latency_seconds
+          labels: { quantile: "0.5" }
+          expr: histogram_quantile(0.50, sum by (namespace, le) (rate(llm_request_duration_seconds_bucket{job="llm-gateway"}[5m])))
+        - record: llm:request_latency_seconds
+          labels: { quantile: "0.9" }
+          expr: histogram_quantile(0.90, sum by (namespace, le) (rate(llm_request_duration_seconds_bucket{job="llm-gateway"}[5m])))
+        - record: llm:request_latency_seconds
+          labels: { quantile: "0.99" }
+          expr: histogram_quantile(0.99, sum by (namespace, le) (rate(llm_request_duration_seconds_bucket{job="llm-gateway"}[5m])))
+        - record: llm:request_latency_seconds:by_model
+          labels: { quantile: "0.5" }
+          expr: histogram_quantile(0.50, sum by (namespace, model, le) (rate(llm_request_duration_seconds_bucket{job="llm-gateway"}[5m])))
+        - record: llm:request_latency_seconds:by_model
+          labels: { quantile: "0.9" }
+          expr: histogram_quantile(0.90, sum by (namespace, model, le) (rate(llm_request_duration_seconds_bucket{job="llm-gateway"}[5m])))
+        - record: llm:request_latency_seconds:by_model
+          labels: { quantile: "0.99" }
+          expr: histogram_quantile(0.99, sum by (namespace, model, le) (rate(llm_request_duration_seconds_bucket{job="llm-gateway"}[5m])))
+        - record: llm:time_to_first_token_seconds
+          labels: { quantile: "0.5" }
+          expr: histogram_quantile(0.50, sum by (namespace, le) (rate(llm_time_to_first_token_seconds_bucket{job="llm-gateway"}[5m])))
+        - record: llm:time_to_first_token_seconds
+          labels: { quantile: "0.9" }
+          expr: histogram_quantile(0.90, sum by (namespace, le) (rate(llm_time_to_first_token_seconds_bucket{job="llm-gateway"}[5m])))
+        - record: llm:time_to_first_token_seconds
+          labels: { quantile: "0.99" }
+          expr: histogram_quantile(0.99, sum by (namespace, le) (rate(llm_time_to_first_token_seconds_bucket{job="llm-gateway"}[5m])))
+
+    # ------------------------------------------------------------------ GPU
+    - name: llm-kpis.gpu
+      interval: 30s
+      rules:
+        - record: llm:gpu_utilization:by_pod
+          expr: avg by (namespace, pod) (DCGM_FI_DEV_GPU_UTIL{pod=~"llm-inference-.*"})
+        - record: llm:gpu_utilization:avg
+          expr: avg by (namespace) (DCGM_FI_DEV_GPU_UTIL{pod=~"llm-inference-.*"})
+        - record: llm:gpu_memory_used_ratio:by_pod
+          expr: |
+            avg by (namespace, pod) (DCGM_FI_DEV_FB_USED{pod=~"llm-inference-.*"})
+            /
+            avg by (namespace, pod) (DCGM_FI_DEV_FB_USED{pod=~"llm-inference-.*"} + DCGM_FI_DEV_FB_FREE{pod=~"llm-inference-.*"})
+
+    # ------------------------------------------------------------------ Costo
+    # Precios On-Demand us-east-1/us-east-2 (idénticos, USD/hora). Ajusta si usas otra región, Spot o Savings Plans.
+    - name: llm-kpis.cost
+      interval: 60s
+      rules:
+        - record: llm:node_hourly_price_usd
+          labels: { instance_type: g5.xlarge, gpu: "true" }
+          expr: vector(1.006)
+        - record: llm:node_hourly_price_usd
+          labels: { instance_type: g5.2xlarge, gpu: "true" }
+          expr: vector(1.212)
+        - record: llm:node_hourly_price_usd
+          labels: { instance_type: g6.xlarge, gpu: "true" }
+          expr: vector(0.8048)
+        - record: llm:node_hourly_price_usd
+          labels: { instance_type: g6e.xlarge, gpu: "true" }
+          expr: vector(1.861)
+        - record: llm:node_hourly_price_usd
+          labels: { instance_type: m6i.large, gpu: "false" }
+          expr: vector(0.096)
+        - record: llm:node_hourly_price_usd
+          labels: { instance_type: m6i.xlarge, gpu: "false" }
+          expr: vector(0.192)
+        # Nodos por tipo de instancia (kube-state-metrics con allowlist de la etiqueta).
+        - record: llm:nodes:count_by_instance_type
+          expr: |
+            count by (instance_type) (
+              label_replace(kube_node_labels, "instance_type", "$1",
+                            "label_node_kubernetes_io_instance_type", "(.+)")
+            )
+        - record: llm:gpu_nodes:count
+          expr: sum(llm:nodes:count_by_instance_type * on (instance_type) group_left () (llm:node_hourly_price_usd{gpu="true"} > bool 0)) or vector(0)
+        # KPI: costo estimado por hora de los nodos GPU.
+        - record: llm:gpu_nodes_cost_usd_per_hour
+          expr: sum(llm:nodes:count_by_instance_type * on (instance_type) group_left () llm:node_hourly_price_usd{gpu="true"}) or vector(0)
+        # Costo total del clúster: nodos + plano de control EKS (0.10 USD/h).
+        - record: llm:cluster_cost_usd_per_hour
+          expr: (sum(llm:nodes:count_by_instance_type * on (instance_type) group_left () llm:node_hourly_price_usd) or vector(0)) + 0.10
+        # Eficiencia: USD por millón de tokens generados (solo con tráfico).
+        - record: llm:cost_per_million_tokens_usd
+          expr: |
+            (llm:gpu_nodes_cost_usd_per_hour > 0 or llm:cluster_cost_usd_per_hour)
+            / on () (sum(llm:tokens_per_second) * 3600 > 0) * 1e6
+
+    # ------------------------------------------------------------------ Alertas
+    - name: llm-kpis.alerts
+      rules:
+        - alert: LLMHighP99Latency
+          expr: llm:request_latency_seconds{quantile="0.99"} > 60
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "P99 de latencia LLM > 60s en {{ $labels.namespace }}"
+        - alert: LLMHighErrorRatio
+          expr: llm:error_ratio > 0.05
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: "Más de 5% de peticiones LLM fallan en {{ $labels.namespace }}"
+        - alert: LLMGPUSaturated
+          expr: llm:gpu_utilization:avg > 90
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: "GPUs al >90% durante 15 min: revisa maxReplicas del HPA o la cuota de GPU"

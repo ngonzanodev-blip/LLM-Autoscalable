@@ -1,0 +1,8 @@
+# Vertical Pod Autoscaler (recommender + updater + admission controller).
+# helm repo add fairwinds-stable https://charts.fairwinds.com/stable
+recommender:
+  enabled: true
+updater:
+  enabled: true
+admissionController:
+  enabled: true

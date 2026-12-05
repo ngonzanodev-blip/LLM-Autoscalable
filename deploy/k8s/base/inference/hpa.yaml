@@ -1,0 +1,48 @@
+# HPA de inferencia GPU. Escala con la métrica que esté más saturada:
+#  1. gpu_utilization  -> DCGM_FI_DEV_GPU_UTIL del dcgm-exporter (NVIDIA GPU Operator).
+#  2. llm_gateway_inflight_total -> peticiones en curso en TODOS los gateways (cola real).
+#     Con AverageValue, el HPA divide el total entre réplicas: objetivo = OLLAMA_NUM_PARALLEL.
+#
+# Los nodos GPU nuevos los aprovisiona Cluster Autoscaler / Karpenter cuando
+# quedan pods en Pending por falta de `nvidia.com/gpu`.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: llm-inference
+spec:
+  scaleTargetRef:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: llm-inference
+  minReplicas: 1
+  maxReplicas: 8
+  metrics:
+    - type: Pods
+      pods:
+        metric:
+          name: gpu_utilization
+        target:
+          type: AverageValue
+          averageValue: "70" # % de uso de GPU
+    - type: External
+      external:
+        metric:
+          name: llm_gateway_inflight_total
+        target:
+          type: AverageValue
+          averageValue: "4" # = OLLAMA_NUM_PARALLEL
+  behavior:
+    scaleUp:
+      # Pequeña ventana para no reaccionar a picos de segundos (un nodo GPU es caro).
+      stabilizationWindowSeconds: 30
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 60
+    scaleDown:
+      # Bajar despacio: el cold-start de una réplica GPU son minutos.
+      stabilizationWindowSeconds: 600
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 300

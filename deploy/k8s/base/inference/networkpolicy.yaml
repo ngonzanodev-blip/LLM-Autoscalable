@@ -1,0 +1,17 @@
+# Inferencia: SOLO el gateway puede hablar con Ollama (que no tiene autenticación propia).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: llm-inference
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: llm-inference
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: llm-gateway
+      ports:
+        - port: 11434

@@ -1,0 +1,24 @@
+# Prometheus Operator: scrapea /metrics de cada pod del gateway.
+# PodMonitor (y no ServiceMonitor) porque los Services stable y canary seleccionan
+# los mismos pods y duplicarían las series.
+# podTargetLabels copia el hash del pod a cada serie (rollouts_pod_template_hash) para
+# que el AnalysisTemplate compare el canary contra el stable.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: llm-gateway
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llm-gateway
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics/
+      interval: 15s
+      relabelings:
+        - targetLabel: job
+          replacement: llm-gateway
+  podTargetLabels:
+    - rollouts-pod-template-hash

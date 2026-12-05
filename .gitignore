@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+*.egg-info/
+deploy/aws/config.env
+deploy/aws/cluster.yaml
+deploy/k8s/overlays/eks/kustomization.yaml

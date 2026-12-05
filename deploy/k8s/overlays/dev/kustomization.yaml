@@ -1,0 +1,74 @@
+# DEV: clúster local (kind/minikube/Docker Desktop) SIN GPU.
+# Ollama corre en CPU con un modelo pequeño; mismo código y mismos manifiestos que prod.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: llm-dev
+
+resources:
+  - ../../base
+
+components:
+  - ../../components/argo-rollouts
+
+images:
+  - name: ghcr.io/your-org/llm-gateway
+    newName: llm-gateway
+    newTag: dev
+  - name: ghcr.io/your-org/llm-inference
+    newName: llm-inference
+    newTag: llama3.2-dev
+
+# API key de desarrollo (en prod viene de External Secrets, nunca del repo).
+secretGenerator:
+  - name: llm-gateway-secrets
+    literals:
+      - LLM_API_KEYS=["dev-key"]
+
+configMapGenerator:
+  - name: llm-gateway-config
+    behavior: merge
+    literals:
+      - LLM_ENVIRONMENT=dev
+      - LLM_LOG_LEVEL=DEBUG
+      - LLM_MAX_CONCURRENCY=8
+
+patches:
+  - path: patch-inference-cpu.yaml
+    target: { kind: Rollout, name: llm-inference }
+  - target: { kind: HorizontalPodAutoscaler, name: llm-gateway }
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 3
+  - target: { kind: HorizontalPodAutoscaler, name: llm-inference }
+    patch: |-
+      # Sin GPU no hay métrica DCGM: escalamos solo por cola de peticiones.
+      - op: remove
+        path: /spec/metrics/0
+      - op: replace
+        path: /spec/maxReplicas
+        value: 2
+  - target: { kind: VerticalPodAutoscaler, name: llm-gateway }
+    patch: |-
+      - op: replace
+        path: /spec/updatePolicy/minReplicas
+        value: 1
+  - target: { kind: Rollout, name: llm-gateway }
+    patch: |-
+      # Canary rápido en dev.
+      - op: replace
+        path: /spec/strategy/canary/steps
+        value:
+          - setWeight: 50
+          - pause: { duration: 1m }
+  - target: { kind: Ingress, name: llm-gateway }
+    patch: |-
+      - op: remove
+        path: /spec/tls
+      - op: replace
+        path: /spec/rules/0/host
+        value: llm.localtest.me

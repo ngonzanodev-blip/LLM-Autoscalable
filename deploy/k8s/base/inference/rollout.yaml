@@ -1,0 +1,152 @@
+# Servidor de inferencia (Ollama + modelo incluido en la imagen) sobre GPU NVIDIA.
+# Como Rollout: cambiar de modelo o versión de Ollama = nuevo tag de imagen -> canary.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: llm-inference
+  labels:
+    app.kubernetes.io/name: llm-inference
+    app.kubernetes.io/component: inference
+spec:
+  revisionHistoryLimit: 2
+  # Una réplica GPU tarda en estar lista (carga del modelo en VRAM).
+  progressDeadlineSeconds: 1200
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: llm-inference
+  strategy:
+    # Canary por proporción de réplicas (el gateway balancea vía Service).
+    # El análisis mide la salud global del servicio vista desde el gateway.
+    canary:
+      maxSurge: 1
+      maxUnavailable: 0
+      steps:
+        - setWeight: 20
+        - pause: { duration: 10m }
+        - analysis:
+            templates:
+              - templateName: llm-canary-health
+            args:
+              - name: canary-hash
+                value: ".*"
+              - name: namespace
+                valueFrom:
+                  fieldRef:
+                    fieldPath: metadata.namespace
+              - name: job
+                value: llm-gateway
+        - setWeight: 50
+        - pause: { duration: 10m }
+        - setWeight: 100
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: llm-inference
+        app.kubernetes.io/component: inference
+    spec:
+      serviceAccountName: llm-inference
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      # --- Programación en nodos GPU (etiquetas y taint del NVIDIA GPU Operator) ---
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      # --- Pod Anti-Affinity (estricta) ---
+      # Una réplica de inferencia por nodo GPU: si cae un nodo, solo perdemos una réplica,
+      # y cada réplica dispone de todo el ancho de banda PCIe/CPU del nodo.
+      # Si usas nodos multi-GPU, cámbialo a `preferred` para aprovechar todas las GPUs.
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: llm-inference
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: llm-inference
+      containers:
+        - name: ollama
+          image: llm-inference
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 11434
+          env:
+            # Peticiones concurrentes por réplica (batching interno de Ollama).
+            # Debe coincidir con el target del HPA de inference.
+            - name: OLLAMA_NUM_PARALLEL
+              value: "4"
+            # Los 4 modelos (Llama 3, Gemma, Mistral, Qwen ≈ 14 GB Q4) residentes a la vez en 24 GB.
+            # Índice fijo [1]: los overlays sin GPU lo parchean a "1".
+            - name: OLLAMA_MAX_LOADED_MODELS
+              value: "4"
+            - name: OLLAMA_MAX_QUEUE
+              value: "64"
+            # Modelo siempre residente en VRAM (sin descargas por inactividad).
+            - name: OLLAMA_KEEP_ALIVE
+              value: "-1"
+            - name: OLLAMA_FLASH_ATTENTION
+              value: "1"
+            # Los modelos vienen en la imagen: no intentar limpiar blobs al arrancar.
+            - name: OLLAMA_NOPRUNE
+              value: "1"
+            # Índice fijo [6]: modelos que el startupProbe carga en VRAM antes de pasar a Ready.
+            - name: LLM_WARMUP_MODELS
+              value: "llama3.2 gemma3:4b mistral qwen2.5:7b"
+          resources:
+            requests:
+              cpu: "2"
+              memory: 8Gi
+            limits:
+              memory: 16Gi
+              # Asignada por el device plugin del GPU Operator.
+              nvidia.com/gpu: 1
+          # startupProbe = warm-up: el pod solo pasa a Ready con los modelos cargados en VRAM.
+          startupProbe:
+            exec:
+              command: ["/usr/local/bin/warmup.sh"]
+            periodSeconds: 15
+            timeoutSeconds: 300
+            failureThreshold: 40
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /api/tags, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "15"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+            # Ollama escribe en $HOME y rutas internas; mantenemos rootfs escribible.
+            readOnlyRootFilesystem: false
+          volumeMounts:
+            - name: home
+              mountPath: /tmp
+            - name: dshm
+              mountPath: /dev/shm
+      volumes:
+        - name: home
+          emptyDir: {}
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
