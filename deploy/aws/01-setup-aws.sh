@@ -17,13 +17,22 @@ CURRENT=$(aws sts get-caller-identity --query Account --output text)
   echo "Sesión en la cuenta $CURRENT, pero config.env dice $AWS_ACCOUNT_ID. Ejecuta 'aws login'."; exit 1; }
 
 if [[ "$ENABLE_GPU" == "true" ]]; then
-  step "Verificando cuota de GPU (Running On-Demand G and VT instances)"
-  QUOTA=$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-DB2E81BA \
+  # On-Demand: L-DB2E81BA · Spot: L-3819A6DF (All G and VT Spot Instance Requests)
+  if [[ "${GPU_SPOT:-false}" == "true" ]]; then
+    step "Verificando cuota GPU Spot (All G and VT Spot Instance Requests)"
+    QUOTA_CODE=L-3819A6DF
+    QUOTA_LABEL="Spot G/VT"
+  else
+    step "Verificando cuota GPU On-Demand (Running On-Demand G and VT instances)"
+    QUOTA_CODE=L-DB2E81BA
+    QUOTA_LABEL="On-Demand G/VT"
+  fi
+  QUOTA=$(aws service-quotas get-service-quota --service-code ec2 --quota-code "$QUOTA_CODE" \
             --query 'Quota.Value' --output text)
   NEEDED=$(( GPU_MAX * 4 ))
-  echo "Cuota: $QUOTA vCPU — necesarias para GPU_MAX=$GPU_MAX: $NEEDED vCPU"
+  echo "Cuota $QUOTA_LABEL ($QUOTA_CODE): $QUOTA vCPU — necesarias para GPU_MAX=$GPU_MAX: ~$NEEDED vCPU"
   awk -v q="$QUOTA" -v n="$NEEDED" 'BEGIN{exit !(q>=n)}' || {
-    echo "Cuota insuficiente. Espera la aprobación o baja GPU_MAX."; exit 1; }
+    echo "Cuota insuficiente ($QUOTA_LABEL=$QUOTA). Solicita aumento o deja ENABLE_GPU=false."; exit 1; }
 fi
 
 step "ECR: repositorios de imágenes"
@@ -47,6 +56,10 @@ echo "  llm-gateway/api-keys OK"
 step "Generando cluster.yaml (eksctl)"
 GPU_NODEGROUP=""
 if [[ "$ENABLE_GPU" == "true" ]]; then
+GPU_SPOT_LINE=""
+if [[ "${GPU_SPOT:-false}" == "true" ]]; then
+  GPU_SPOT_LINE="    spot: true"
+fi
 GPU_NODEGROUP=$(cat <<EOF
   # AMI EKS AL2023 NVIDIA: trae driver y container toolkit. El GPU Operator añade
   # device plugin, GPU Feature Discovery y DCGM exporter (métricas para el HPA).
@@ -60,6 +73,7 @@ GPU_NODEGROUP=$(cat <<EOF
     volumeType: gp3
     privateNetworking: true
     propagateASGTags: true
+$GPU_SPOT_LINE
     labels:
       role: gpu
       nvidia.com/gpu.present: "true"

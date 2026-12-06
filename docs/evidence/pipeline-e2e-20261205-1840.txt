@@ -1,0 +1,13 @@
+Pipeline E2E — 2026-12-05 ~18:40 UTC-5
+Cluster: llm-prod (EKS us-east-2)  ns: llm
+
+Ingress:  llm.3.12.10.204.nip.io  class=nginx
+Gateway:  llm-gateway  3/3 Running
+Inference: llm-inference 2/2 Running
+Services: llm-gateway-stable:80 → gateway ; llm-inference:11434 → ollama
+
+POST /v1/chat/completions  model=llama3.2  max_tokens=32
+Response model: llama3.2
+Content: Hola, ¿cómo?
+
+Conclusión: pipeline Request→Ingress→Gateway→Ollama→Client OPERATIVO (CPU).

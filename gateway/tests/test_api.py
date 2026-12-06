@@ -9,6 +9,51 @@ def test_liveness(client):
     assert client.get("/healthz").json()["status"] == "ok"
 
 
+def test_chat_ui_served(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "text/html" in r.headers.get("content-type", "")
+    assert "LLM Autoscalable" in r.text
+    assert client.get("/ui").status_code == 200
+
+
+def test_ui_config_exposes_gpu_flag(make_client):
+    with make_client(gpu_enabled=False) as c:
+        j = c.get("/ui/config").json()
+        assert j["gpu_enabled"] is False
+        assert j["gpu_status"] == "pending_quota"
+    with make_client(gpu_enabled=True, public_api_url="https://example.nip.io") as c:
+        j = c.get("/ui/config").json()
+        assert j["gpu_enabled"] is True
+        assert j["gpu_status"] == "ready"
+        assert j["public_api_url"] == "https://example.nip.io"
+
+
+def test_ui_kpis_after_request(make_client):
+    with make_client(cost_usd_per_hour=0.48) as c:
+        assert c.post("/v1/chat/completions", json=MSG).status_code == 200
+        k = c.get("/ui/kpis").json()
+        assert k["requests_total"] >= 1
+        assert k["latency_p50_s"] is not None
+        assert k["latency_p90_s"] is not None
+        assert k["latency_p99_s"] is not None
+        assert k["throughput_rps"] is not None
+        assert "errors_total" in k
+        assert k["cost_usd_per_hour"] == 0.48
+        assert "tokens_per_second" in k
+
+
+def test_ui_kpis_reset_clears_window(make_client):
+    with make_client(cost_usd_per_hour=0.1) as c:
+        assert c.post("/v1/chat/completions", json=MSG).status_code == 200
+        assert c.get("/ui/kpis").json()["requests_total"] >= 1
+        reset = c.post("/ui/kpis/reset").json()
+        assert reset["requests_total"] == 0
+        assert reset["errors_total"] == 0
+        assert reset["latency_p50_s"] is None
+        assert reset["cost_usd_per_hour"] == 0.1
+
+
 def test_readiness_reflects_backend(client, backend):
     assert client.get("/readyz").status_code == 200
     backend.healthy = False

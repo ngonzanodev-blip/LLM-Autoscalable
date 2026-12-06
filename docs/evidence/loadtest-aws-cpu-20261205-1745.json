@@ -1,0 +1,203 @@
+{
+  "stages": [
+    {
+      "stage": 1,
+      "concurrency": 1,
+      "requests": 3,
+      "ok": 3,
+      "rejected_429": 0,
+      "errors": 0,
+      "duration_s": 49.3,
+      "throughput_rps": 0.061,
+      "tokens_per_s": 3.9,
+      "latency_p50": 19.47291037486866,
+      "latency_p90": 21.188801875058562,
+      "latency_p99": 21.57487746260129,
+      "ttft_p50": 7.759060542099178,
+      "ttft_p90": 10.518396408297122,
+      "ttft_p99": 11.13924697819166,
+      "by_model": {
+        "gemma": {
+          "requests": 1,
+          "latency_p50": 19.47291037486866,
+          "latency_p99": 19.47291037486866,
+          "gen_tokens_per_s_p50": 7.7
+        },
+        "llama3": {
+          "requests": 1,
+          "latency_p50": 8.188676957972348,
+          "latency_p99": 8.188676957972348,
+          "gen_tokens_per_s_p50": 8.9
+        },
+        "mistral": {
+          "requests": 1,
+          "latency_p50": 21.617774750106037,
+          "latency_p99": 21.617774750106037,
+          "gen_tokens_per_s_p50": 4.6
+        }
+      }
+    },
+    {
+      "stage": 2,
+      "concurrency": 2,
+      "requests": 5,
+      "ok": 5,
+      "rejected_429": 0,
+      "errors": 0,
+      "duration_s": 52.5,
+      "throughput_rps": 0.095,
+      "tokens_per_s": 6.1,
+      "latency_p50": 21.88244662503712,
+      "latency_p90": 26.616366608813404,
+      "latency_p99": 27.95238257365301,
+      "ttft_p50": 10.028562332969159,
+      "ttft_p90": 12.712346725165844,
+      "ttft_p99": 12.963871885137632,
+      "by_model": {
+        "gemma": {
+          "requests": 2,
+          "latency_p50": 18.436448354506865,
+          "latency_p99": 24.27060883448925,
+          "gen_tokens_per_s_p50": 5.6
+        },
+        "llama3": {
+          "requests": 1,
+          "latency_p50": 16.76278300001286,
+          "latency_p99": 16.76278300001286,
+          "gen_tokens_per_s_p50": 9.5
+        },
+        "mistral": {
+          "requests": 2,
+          "latency_p50": 24.99163770850282,
+          "latency_p99": 28.03864497029921,
+          "gen_tokens_per_s_p50": 4.4
+        }
+      }
+    },
+    {
+      "stage": 3,
+      "concurrency": 4,
+      "requests": 5,
+      "ok": 5,
+      "rejected_429": 0,
+      "errors": 0,
+      "duration_s": 84.9,
+      "throughput_rps": 0.059,
+      "tokens_per_s": 3.8,
+      "latency_p50": 51.55789512512274,
+      "latency_p90": 63.517320500407365,
+      "latency_p99": 68.44160285072401,
+      "ttft_p50": 40.0084382079076,
+      "ttft_p90": 49.140268308157104,
+      "ttft_p99": 54.311573193250226,
+      "by_model": {
+        "gemma": {
+          "requests": 1,
+          "latency_p50": 33.328532041981816,
+          "latency_p99": 33.328532041981816,
+          "gen_tokens_per_s_p50": 7.5
+        },
+        "llama3": {
+          "requests": 1,
+          "latency_p50": 46.81231079204008,
+          "latency_p99": 46.81231079204008,
+          "gen_tokens_per_s_p50": 9.4
+        },
+        "mistral": {
+          "requests": 2,
+          "latency_p50": 60.273320229607634,
+          "latency_p99": 68.81443683200283,
+          "gen_tokens_per_s_p50": 4.5
+        },
+        "qwen": {
+          "requests": 1,
+          "latency_p50": 55.31018324987963,
+          "latency_p99": 55.31018324987963,
+          "gen_tokens_per_s_p50": 4.3
+        }
+      }
+    },
+    {
+      "stage": 4,
+      "concurrency": 1,
+      "requests": 2,
+      "ok": 2,
+      "rejected_429": 0,
+      "errors": 0,
+      "duration_s": 50.9,
+      "throughput_rps": 0.039,
+      "tokens_per_s": 1.6,
+      "latency_p50": 25.467482521082275,
+      "latency_p90": 31.905550704314372,
+      "latency_p99": 33.354116045541595,
+      "ttft_p50": 20.196449062554166,
+      "ttft_p90": 24.300896112574264,
+      "ttft_p99": 25.224396698828787,
+      "by_model": {
+        "gemma": {
+          "requests": 1,
+          "latency_p50": 33.5150677501224,
+          "latency_p99": 33.5150677501224,
+          "gen_tokens_per_s_p50": 7.2
+        },
+        "llama3": {
+          "requests": 1,
+          "latency_p50": 17.41989729204215,
+          "latency_p99": 17.41989729204215,
+          "gen_tokens_per_s_p50": 9.3
+        }
+      }
+    }
+  ],
+  "config": {
+    "url": "https://llm.3.12.10.204.nip.io",
+    "api_key": "57bdde38c74f05610ee7f22bdf28306cf86c99aa14d586a23bbad79873754cd5",
+    "models": "llama3,gemma,mistral,qwen",
+    "stages": "30s:1,45s:2,45s:4,30s:1",
+    "max_tokens": 64,
+    "timeout": 300,
+    "insecure": true,
+    "json": "docs/evidence/loadtest-aws-cpu-20261205-1745.json"
+  },
+  "total": {
+    "requests": 15,
+    "ok": 15,
+    "rejected_429": 0,
+    "errors": 0,
+    "duration_s": 237.6,
+    "throughput_rps": 0.063,
+    "tokens_per_s": 3.8,
+    "latency_p50": 24.389673334080726,
+    "latency_p90": 53.809267999976875,
+    "latency_p99": 67.07374664230272,
+    "ttft_p50": 12.991819125134498,
+    "ttft_p90": 40.316231382964176,
+    "ttft_p99": 52.87509961405769,
+    "by_model": {
+      "gemma": {
+        "requests": 5,
+        "latency_p50": 24.389673334080726,
+        "latency_p99": 33.50760632179677,
+        "gen_tokens_per_s_p50": 7.2
+      },
+      "llama3": {
+        "requests": 4,
+        "latency_p50": 17.091340146027505,
+        "latency_p99": 45.930538387040144,
+        "gen_tokens_per_s_p50": 9.4
+      },
+      "mistral": {
+        "requests": 5,
+        "latency_p50": 28.100828791968524,
+        "latency_p99": 68.29151132573374,
+        "gen_tokens_per_s_p50": 4.5
+      },
+      "qwen": {
+        "requests": 1,
+        "latency_p50": 55.31018324987963,
+        "latency_p99": 55.31018324987963,
+        "gen_tokens_per_s_p50": 4.3
+      }
+    }
+  }
+}

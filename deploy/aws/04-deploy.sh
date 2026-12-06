@@ -44,6 +44,7 @@ echo "==> Generando $OVERLAY/kustomization.yaml (GPU=$ENABLE_GPU)"
       -e "s|__INFERENCE_TAG__|$INFERENCE_TAG|g" \
       -e "s|__DOMAIN__|$DOMAIN|g" \
       -e "s|__GPU_MAX__|$GPU_MAX|g" \
+      -e "s|__GPU_ENABLED__|$ENABLE_GPU|g" \
       "$OVERLAY/kustomization.yaml.tpl"
   echo "$CPU_PATCHES"
 } > "$OVERLAY/kustomization.yaml"
@@ -61,6 +62,22 @@ kubectl argo rollouts status llm-gateway -n llm --timeout 10m
 kubectl -n llm get pods -o wide
 kubectl -n llm get hpa,vpa
 
+echo "==> Health checks (probes K8s + HTTP público)"
+kubectl -n llm wait --for=condition=Ready pod -l app.kubernetes.io/name=llm-gateway --timeout=120s
+kubectl -n llm wait --for=condition=Ready pod -l app.kubernetes.io/name=llm-inference --timeout=120s
+# TLS puede tardar: reintentos a /healthz y /readyz
+for i in $(seq 1 30); do
+  if curl -skf --max-time 10 "https://$DOMAIN/healthz" >/dev/null \
+     && curl -skf --max-time 10 "https://$DOMAIN/readyz" >/dev/null; then
+    echo "  healthz/readyz OK (intento $i)"
+    break
+  fi
+  echo "  esperando TLS/health ($i/30)..."; sleep 10
+  if [[ "$i" -eq 30 ]]; then
+    echo "⚠️  health HTTP no respondió a tiempo; pods Ready sí. Revisa Ingress/cert-manager."
+  fi
+done
+
 cat <<EOF
 
 ✅ Desplegado en https://$DOMAIN
@@ -68,4 +85,6 @@ Prueba (el certificado TLS puede tardar 1-3 min):
   KEY=\$(aws secretsmanager get-secret-value --secret-id llm-gateway/api-keys --query SecretString --output text | python3 -c 'import json,sys;print(json.load(sys.stdin)[0])')
   curl https://$DOMAIN/v1/chat/completions -H "Authorization: Bearer \$KEY" \\
     -H 'Content-Type: application/json' -d '{"messages":[{"role":"user","content":"Hola"}]}'
+  # Carga: make loadtest URL=https://$DOMAIN
+  # o k6:  k6 run -e BASE_URL=https://$DOMAIN -e API_KEY=\$KEY scripts/k6-smoke.js
 EOF

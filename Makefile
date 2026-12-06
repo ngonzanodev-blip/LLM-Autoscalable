@@ -7,7 +7,8 @@ ENV      ?= dev
 GW := gateway
 VENV := $(GW)/.venv
 
-.PHONY: help install run test lint fmt build-gateway build-inference build platform deploy render canary-status promote abort
+.PHONY: help install run test lint fmt build-gateway build-inference build scan platform deploy render canary-status promote abort cicd loadtest k6
+URL ?= https://llm.3.12.10.204.nip.io
 
 help: ## Lista los comandos
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n",$$1,$$2}'
@@ -37,6 +38,12 @@ build-inference: ## Imagen de inferencia con los modelos incluidos (MODELS="..."
 
 build: build-gateway build-inference
 
+scan: ## Análisis Trivy (HIGH/CRITICAL) de imágenes locales o IMAGE=...
+	@chmod +x scripts/trivy-scan.sh
+	GATEWAY_IMAGE=$(REGISTRY)/llm-gateway:$(VERSION) \
+	INFERENCE_IMAGE=$(REGISTRY)/llm-inference:$(INFERENCE_TAG) \
+	  ./scripts/trivy-scan.sh $(IMAGE)
+
 # ---------- Kubernetes ----------
 platform: ## Instala GPU Operator, Prometheus, adapter, VPA, Argo Rollouts, ingress
 	./deploy/platform/install.sh
@@ -55,3 +62,18 @@ promote: ## Promueve el canary manualmente
 
 abort: ## Aborta el canary y vuelve al stable
 	kubectl argo rollouts abort llm-gateway -n $(if $(filter dev,$(ENV)),llm-dev,llm)
+
+# ---------- CI/CD (§9) ----------
+cicd: ## Pipeline: CodeBuild→ECR→deploy canary→health (SKIP_BUILD=1 opcional)
+	@chmod +x scripts/ci-pipeline.sh
+	./scripts/ci-pipeline.sh $(if $(filter 1,$(SKIP_BUILD)),--skip-build,)
+
+loadtest: ## Carga variable (URL=... API_KEY=... opcional)
+	@KEY=$${API_KEY:-$$(aws secretsmanager get-secret-value --secret-id llm-gateway/api-keys --query SecretString --output text --profile $${AWS_PROFILE:-dev} --region $${AWS_REGION:-us-east-2} | python3 -c 'import json,sys;print(json.load(sys.stdin)[0])')}; \
+	$(VENV)/bin/python scripts/loadtest.py --url $(URL) --api-key "$$KEY" --insecure \
+	  --stages "$${STAGES:-20s:1,40s:2,20s:1}" --max-tokens 64 \
+	  --json docs/evidence/loadtest-$$(date +%Y%m%d-%H%M).json
+
+k6: ## Smoke K6 (requiere k6 en PATH)
+	@KEY=$${API_KEY:-$$(aws secretsmanager get-secret-value --secret-id llm-gateway/api-keys --query SecretString --output text --profile $${AWS_PROFILE:-dev} --region $${AWS_REGION:-us-east-2} | python3 -c 'import json,sys;print(json.load(sys.stdin)[0])')}; \
+	k6 run -e BASE_URL=$(URL) -e API_KEY="$$KEY" scripts/k6-smoke.js

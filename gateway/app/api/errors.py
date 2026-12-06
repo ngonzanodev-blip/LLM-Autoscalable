@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.backends.base import BackendError
 from app.core.limiter import OverloadedError
+from app.services.guardrails import GuardrailBlockedError
 from app.services.llm_service import ModelNotAllowedError
 
 log = logging.getLogger(__name__)
@@ -30,6 +31,10 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(ModelNotAllowedError)
     async def _model(_: Request, exc: ModelNotAllowedError) -> JSONResponse:
         return _error(404, f"Model '{exc}' is not available", "invalid_request_error")
+
+    @app.exception_handler(GuardrailBlockedError)
+    async def _guardrail(_: Request, exc: GuardrailBlockedError) -> JSONResponse:
+        return _error(400, exc.reason, "guardrail_blocked")
 
     @app.exception_handler(BackendError)
     async def _backend(_: Request, exc: BackendError) -> JSONResponse:

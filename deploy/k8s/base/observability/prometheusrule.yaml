@@ -64,6 +64,9 @@ spec:
           expr: histogram_quantile(0.50, sum by (namespace, model, le) (rate(llm_generation_tokens_per_second_bucket[5m])))
         - record: llm:generation_tokens_per_second:p10
           expr: histogram_quantile(0.10, sum by (namespace, model, le) (rate(llm_generation_tokens_per_second_bucket[5m])))
+        # Errors/s (rate) — panel Grafana / alertas
+        - record: llm:errors_per_second
+          expr: sum by (namespace) (rate(llm_requests_total{job="llm-gateway",status!="ok"}[1m]))
 
     # ------------------------------------------------------------------ Latencia
     - name: llm-kpis.latency
@@ -97,6 +100,19 @@ spec:
           labels: { quantile: "0.99" }
           expr: histogram_quantile(0.99, sum by (namespace, le) (rate(llm_time_to_first_token_seconds_bucket{job="llm-gateway"}[5m])))
 
+    # ------------------------------------------------------------------ CPU / memoria / restarts (kubelet + kube-state-metrics)
+    - name: llm-kpis.resources
+      interval: 30s
+      rules:
+        - record: llm:pod_cpu_cores
+          expr: sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{namespace="llm",container!="",pod=~"llm-.*"}[2m]))
+        - record: llm:pod_memory_bytes
+          expr: sum by (namespace, pod) (container_memory_working_set_bytes{namespace="llm",container!="",pod=~"llm-.*"})
+        - record: llm:pod_restarts_total
+          expr: sum by (namespace, pod) (kube_pod_container_status_restarts_total{namespace="llm",pod=~"llm-.*"})
+        - record: llm:pod_restarts_rate
+          expr: sum by (namespace, pod) (rate(kube_pod_container_status_restarts_total{namespace="llm",pod=~"llm-.*"}[15m]))
+
     # ------------------------------------------------------------------ GPU
     - name: llm-kpis.gpu
       interval: 30s
@@ -110,9 +126,18 @@ spec:
             avg by (namespace, pod) (DCGM_FI_DEV_FB_USED{pod=~"llm-inference-.*"})
             /
             avg by (namespace, pod) (DCGM_FI_DEV_FB_USED{pod=~"llm-inference-.*"} + DCGM_FI_DEV_FB_FREE{pod=~"llm-inference-.*"})
+        # Power (si DCGM lo exporta): watts promedio por pod / namespace.
+        - record: llm:gpu_power_watts:by_pod
+          expr: avg by (namespace, pod) (DCGM_FI_DEV_POWER_USAGE{pod=~"llm-inference-.*"})
+        - record: llm:gpu_power_watts:avg
+          expr: avg by (namespace) (DCGM_FI_DEV_POWER_USAGE{pod=~"llm-inference-.*"})
+        # Proxy de throttling térmico (DCGM); sin GPU la serie no existe.
+        - record: llm:gpu_temp_celsius:avg
+          expr: avg by (namespace) (DCGM_FI_DEV_GPU_TEMP{pod=~"llm-inference-.*"})
 
     # ------------------------------------------------------------------ Costo
-    # Precios On-Demand us-east-1/us-east-2 (idénticos, USD/hora). Ajusta si usas otra región, Spot o Savings Plans.
+    # Precios On-Demand us-east-2 (USD/hora, orientativos). Ajusta Spot / Savings Plans.
+    # A10G=g5 · L4=g6 · L40S≈g6e · T4 académico=g4dn
     - name: llm-kpis.cost
       interval: 60s
       rules:
@@ -128,6 +153,9 @@ spec:
         - record: llm:node_hourly_price_usd
           labels: { instance_type: g6e.xlarge, gpu: "true" }
           expr: vector(1.861)
+        - record: llm:node_hourly_price_usd
+          labels: { instance_type: g4dn.xlarge, gpu: "true" }
+          expr: vector(0.526)
         - record: llm:node_hourly_price_usd
           labels: { instance_type: m6i.large, gpu: "false" }
           expr: vector(0.096)
@@ -155,9 +183,18 @@ spec:
             (llm:gpu_nodes_cost_usd_per_hour > 0 or llm:cluster_cost_usd_per_hour)
             / on () (sum(llm:tokens_per_second) * 3600 > 0) * 1e6
 
-    # ------------------------------------------------------------------ Alertas
+    # ------------------------------------------------------------------ Alertas (§11)
     - name: llm-kpis.alerts
       rules:
+        # Enunciado: latencia > 800 ms (SLO objetivo con GPU). En CPU suele estar firing → severity info.
+        - alert: LLMLatencyOver800ms
+          expr: llm:request_latency_seconds{quantile="0.5"} > 0.8
+          for: 5m
+          labels: { severity: info }
+          annotations:
+            summary: "P50 latencia API > 800 ms en {{ $labels.namespace }} (SLO GPU del enunciado)"
+            description: "Con GPU el P50 debería bajar de 0.8s. En CPU es esperado que dispare."
+        # Operativo CPU/cold-start: P99 muy alto
         - alert: LLMHighP99Latency
           expr: llm:request_latency_seconds{quantile="0.99"} > 60
           for: 10m
@@ -176,3 +213,21 @@ spec:
           labels: { severity: warning }
           annotations:
             summary: "GPUs al >90% durante 15 min: revisa maxReplicas del HPA o la cuota de GPU"
+        # Throttling: temperatura alta (proxy DCGM) o reloj limitado por thermal/power
+        - alert: LLMGPUThrottling
+          expr: |
+            (llm:gpu_temp_celsius:avg > 85)
+            or
+            (max by (namespace) (DCGM_FI_DEV_CLOCKS_EVENT_REASONS{pod=~"llm-inference-.*"}) > 0)
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: "Posible GPU throttling (temp>85C o clocks event) en {{ $labels.namespace }}"
+        # Reinicios repetidos
+        - alert: LLMPodRepeatedRestarts
+          expr: llm:pod_restarts_rate > 0
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "Reinicios repetidos en pod {{ $labels.pod }} (ns {{ $labels.namespace }})"
+            description: "rate(restarts[15m]) > 0 sostenido 10m"

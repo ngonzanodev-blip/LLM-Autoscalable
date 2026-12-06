@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LLM Autoscalable</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg0: #0f1412;
+      --bg1: #1a2320;
+      --ink: #e8efe9;
+      --muted: #8fa399;
+      --line: #2c3a34;
+      --accent: #3dba8c;
+      --accent-dim: #2a7a5c;
+      --danger: #e07a5f;
+      --user: #24352e;
+      --bot: #15201c;
+      --radius: 14px;
+      --font: "IBM Plex Sans", system-ui, sans-serif;
+      --display: "Fraunces", Georgia, serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: var(--font);
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #1e3d32 0%, transparent 55%),
+        radial-gradient(900px 500px at 100% 0%, #2a2418 0%, transparent 50%),
+        var(--bg0);
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+    }
+    header {
+      padding: 1.25rem 1.5rem 0.75rem;
+      border-bottom: 1px solid var(--line);
+      background: color-mix(in srgb, var(--bg1) 85%, transparent);
+      backdrop-filter: blur(8px);
+    }
+    header h1 {
+      font-family: var(--display);
+      font-weight: 700;
+      font-size: clamp(1.5rem, 3vw, 2rem);
+      margin: 0 0 0.2rem;
+      letter-spacing: -0.02em;
+    }
+    header p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+    .shell {
+      flex: 1;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      max-width: 880px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 1rem 1.25rem 1.5rem;
+      gap: 0.85rem;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.65rem;
+    }
+    @media (max-width: 640px) {
+      .controls { grid-template-columns: 1fr; }
+    }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    input, select, textarea, button {
+      font: inherit;
+      color: var(--ink);
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--bg1);
+    }
+    input, select {
+      padding: 0.55rem 0.7rem;
+      font-size: 0.95rem;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+      border-color: var(--accent-dim);
+    }
+    #log {
+      overflow-y: auto;
+      padding: 0.5rem 0.15rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      min-height: 280px;
+    }
+    .msg {
+      max-width: 92%;
+      padding: 0.85rem 1rem;
+      border-radius: var(--radius);
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+      border: 1px solid var(--line);
+      animation: rise 0.25s ease-out;
+    }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: none; }
+    }
+    .msg.user { align-self: flex-end; background: var(--user); }
+    .msg.assistant { align-self: flex-start; background: var(--bot); }
+    .msg.system { align-self: center; background: transparent; color: var(--muted); border-style: dashed; font-size: 0.85rem; }
+    .msg .who {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    .composer {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 0.6rem;
+      align-items: end;
+    }
+    textarea {
+      width: 100%;
+      min-height: 72px;
+      max-height: 180px;
+      padding: 0.75rem 0.85rem;
+      resize: vertical;
+    }
+    button.primary {
+      background: linear-gradient(160deg, var(--accent), var(--accent-dim));
+      border: none;
+      color: #04140e;
+      font-weight: 600;
+      padding: 0.85rem 1.15rem;
+      cursor: pointer;
+      min-width: 7rem;
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    button.primary:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+    button.primary:disabled { opacity: 0.55; cursor: wait; }
+    .row-actions {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    button.ghost {
+      background: transparent;
+      color: var(--muted);
+      padding: 0.4rem 0.7rem;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    button.ghost:hover { color: var(--ink); border-color: var(--muted); }
+    .err { color: var(--danger); }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      display: inline-block; margin-right: 0.35rem;
+      background: var(--muted);
+    }
+    .status-dot.ok { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+    .status-dot.bad { background: var(--danger); }
+    .status-dot.warn { background: #c9a227; }
+    .seg {
+      display: flex;
+      gap: 0.35rem;
+      flex-wrap: wrap;
+    }
+    .seg button {
+      flex: 1;
+      min-width: 5.5rem;
+      padding: 0.5rem 0.65rem;
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 500;
+    }
+    .seg button.active {
+      border-color: var(--accent-dim);
+      background: color-mix(in srgb, var(--accent) 22%, var(--bg1));
+      color: var(--ink);
+    }
+    .gpu-banner {
+      grid-column: 1 / -1;
+      padding: 0.65rem 0.85rem;
+      border-radius: 10px;
+      border: 1px dashed var(--line);
+      color: var(--muted);
+      font-size: 0.85rem;
+      line-height: 1.4;
+    }
+    .gpu-banner.ready {
+      border-style: solid;
+      border-color: var(--accent-dim);
+      color: var(--ink);
+    }
+    select:disabled, .seg button:disabled, textarea:disabled, button.primary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .shell.chat-locked .composer,
+    .shell.chat-locked #btnModels {
+      pointer-events: none;
+      opacity: 0.55;
+    }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(7.2rem, 1fr));
+      gap: 0.5rem;
+      margin: 0.85rem 0 0;
+    }
+    .kpi {
+      background: color-mix(in srgb, var(--bg1) 90%, transparent);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 0.55rem 0.65rem;
+      min-width: 0;
+    }
+    .kpi .k {
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 0.2rem;
+    }
+    .kpi .v {
+      font-family: var(--display);
+      font-size: 1.05rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .kpi .u {
+      font-size: 0.7rem;
+      color: var(--muted);
+      font-weight: 400;
+      margin-left: 0.15rem;
+    }
+    .kpi-note {
+      margin: 0.45rem 0 0;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>LLM Autoscalable</h1>
+    <p><span id="healthDot" class="status-dot"></span><span id="healthText">Comprobando API…</span>
+      · <span id="gpuText">GPU: …</span></p>
+    <div class="kpis" id="kpis" aria-label="KPIs del gateway">
+      <div class="kpi"><div class="k">Latencia P50</div><div class="v" id="kpiP50">—</div></div>
+      <div class="kpi"><div class="k">Latencia P90</div><div class="v" id="kpiP90">—</div></div>
+      <div class="kpi"><div class="k">Latencia P99</div><div class="v" id="kpiP99">—</div></div>
+      <div class="kpi"><div class="k">Tokens / s</div><div class="v" id="kpiTps">—</div></div>
+      <div class="kpi"><div class="k">Throughput</div><div class="v" id="kpiRps">—</div></div>
+      <div class="kpi"><div class="k">Errores</div><div class="v" id="kpiErr">—</div></div>
+      <div class="kpi"><div class="k">Costo / h</div><div class="v" id="kpiCost">—</div></div>
+    </div>
+    <p class="kpi-note" id="kpiNote">KPIs del gateway al que apunta Base URL (proceso actual · se actualizan solos).</p>
+  </header>
+
+  <div class="shell">
+    <div class="controls">
+      <label>Destino
+        <div class="seg" role="group" aria-label="Destino">
+          <button type="button" id="btnLocal" class="active">Local</button>
+          <button type="button" id="btnAws">AWS (EKS)</button>
+        </div>
+      </label>
+      <label>Cómputo
+        <select id="compute">
+          <option value="cpu">CPU (actual)</option>
+          <option value="gpu" disabled>GPU (cuando haya cuota)</option>
+        </select>
+      </label>
+      <label>Base URL
+        <input id="baseUrl" type="url" spellcheck="false" />
+      </label>
+      <label id="apiKeyWrap">API key
+        <input id="apiKey" type="password" autocomplete="off" placeholder="solo el token, sin Bearer" />
+      </label>
+      <label>Modelo
+        <select id="model">
+          <option value="llama3.2">llama3.2</option>
+          <option value="gemma3:4b">gemma3:4b</option>
+          <option value="mistral">mistral</option>
+          <option value="qwen2.5:7b">qwen2.5:7b</option>
+          <option value="auto">auto (router)</option>
+        </select>
+      </label>
+      <label>Max tokens
+        <input id="maxTokens" type="number" min="1" max="4096" value="256" />
+      </label>
+      <div id="gpuBanner" class="gpu-banner">
+        Perfil GPU listo en el front; se activa solo cuando AWS apruebe la cuota y el deploy ponga <code>LLM_GPU_ENABLED=true</code>.
+      </div>
+    </div>
+
+    <div id="log" aria-live="polite"></div>
+
+    <div>
+      <div class="row-actions">
+        <button type="button" class="ghost" id="btnModels">Cargar modelos</button>
+        <button type="button" class="ghost" id="btnClear">Limpiar chat</button>
+        <span id="hint" class="err"></span>
+      </div>
+      <form class="composer" id="form">
+        <textarea id="prompt" rows="3" placeholder="Escribe tu mensaje…" required></textarea>
+        <button class="primary" type="submit" id="send">Enviar</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const log = $("log");
+    const LS_KEY = "llm_ui_api_key";
+    const LS_URL = "llm_ui_base_url";
+    const LS_DEST = "llm_ui_dest";
+    const LS_COMPUTE = "llm_ui_compute";
+    const DEFAULT_AWS = "https://llm.3.12.10.204.nip.io";
+    let runtime = { gpu_enabled: false, public_api_url: DEFAULT_AWS, auth_required: false };
+
+    $("apiKey").value = localStorage.getItem(LS_KEY) || "";
+
+    function saveCreds() {
+      localStorage.setItem(LS_KEY, $("apiKey").value.trim());
+      localStorage.setItem(LS_URL, $("baseUrl").value.replace(/\/$/, ""));
+      localStorage.setItem(LS_DEST, $("btnAws").classList.contains("active") ? "aws" : "local");
+      localStorage.setItem(LS_COMPUTE, $("compute").value);
+    }
+
+    function base() {
+      return ($("baseUrl").value || window.location.origin).replace(/\/$/, "");
+    }
+
+    function awsUrl() {
+      return (runtime.public_api_url || DEFAULT_AWS).replace(/\/$/, "");
+    }
+
+    function setDest(dest) {
+      const isAws = dest === "aws";
+      $("btnLocal").classList.toggle("active", !isAws);
+      $("btnAws").classList.toggle("active", isAws);
+      $("baseUrl").value = isAws ? awsUrl() : "http://localhost:8000";
+      // En local la auth suele estar desactivada: no mostrar campo de API key.
+      $("apiKeyWrap").style.display = isAws ? "" : "none";
+      if (!isAws) $("hint").textContent = "";
+      saveCreds();
+      applyChatLock();
+      refreshStatus();
+    }
+
+    /** AWS sin cuota GPU: chat bloqueado. Local siempre libre. */
+    function awsChatBlocked() {
+      return isAwsDest() && !runtime.gpu_enabled;
+    }
+
+    function applyChatLock() {
+      const locked = awsChatBlocked();
+      const shell = document.querySelector(".shell");
+      shell.classList.toggle("chat-locked", locked);
+      $("prompt").disabled = locked;
+      $("send").disabled = locked;
+      $("btnModels").disabled = locked;
+      $("model").disabled = locked;
+      $("maxTokens").disabled = locked;
+      $("compute").disabled = locked;
+      if (locked) {
+        $("prompt").placeholder = "Chat bloqueado en AWS hasta que haya cuota GPU…";
+        $("hint").textContent = "AWS: espera cuota GPU (ENABLE_GPU). Mientras tanto usa Local.";
+      } else {
+        $("prompt").placeholder = "Escribe tu mensaje…";
+        if (($("hint").textContent || "").includes("cuota GPU")) $("hint").textContent = "";
+      }
+    }
+
+    function applyGpuUi() {
+      const optGpu = $("compute").querySelector('option[value="gpu"]');
+      const banner = $("gpuBanner");
+      const gpuText = $("gpuText");
+      if (runtime.gpu_enabled) {
+        optGpu.disabled = false;
+        optGpu.textContent = "GPU (activo en cluster)";
+        banner.classList.add("ready");
+        banner.textContent = "Cuota GPU OK. Chat en AWS habilitado; puedes usar cómputo GPU.";
+        gpuText.textContent = "GPU: lista";
+        $("healthDot").classList.remove("warn");
+      } else {
+        optGpu.disabled = true;
+        optGpu.textContent = "GPU (cuando haya cuota)";
+        if ($("compute").value === "gpu") $("compute").value = "cpu";
+        banner.classList.remove("ready");
+        if (isAwsDest()) {
+          banner.innerHTML = "<strong>AWS bloqueado:</strong> el chat se habilita cuando AWS apruebe la cuota GPU y el admin ponga <code>ENABLE_GPU=true</code>. Usa <strong>Local</strong> para probar ahora.";
+        } else {
+          banner.innerHTML = "Perfil GPU listo; en <strong>AWS</strong> el chat estará bloqueado hasta la cuota. En Local puedes chatear ya.";
+        }
+        gpuText.textContent = "GPU: pendiente de cuota";
+      }
+      applyChatLock();
+    }
+
+    function isAwsDest() {
+      return $("btnAws").classList.contains("active");
+    }
+
+    function authHeaders() {
+      const h = { "Content-Type": "application/json" };
+      // Solo enviar key en destino AWS (local no la pide).
+      if (isAwsDest()) {
+        const key = $("apiKey").value.trim();
+        if (key) h["Authorization"] = `Bearer ${key}`;
+      }
+      return h;
+    }
+
+    function addMsg(role, text) {
+      const el = document.createElement("div");
+      el.className = `msg ${role}`;
+      const who = document.createElement("div");
+      who.className = "who";
+      who.textContent = role === "user" ? "Tú" : role === "assistant" ? "Asistente" : "Sistema";
+      const body = document.createElement("div");
+      body.textContent = text;
+      el.append(who, body);
+      log.appendChild(el);
+      log.scrollTop = log.scrollHeight;
+      return body;
+    }
+
+    function fmtSec(v) {
+      if (v == null || Number.isNaN(v)) return "—";
+      if (v < 1) return `${(v * 1000).toFixed(0)}<span class="u">ms</span>`;
+      return `${v.toFixed(2)}<span class="u">s</span>`;
+    }
+    function fmtNum(v, nd = 2, unit = "") {
+      if (v == null || Number.isNaN(v)) return "—";
+      const u = unit ? `<span class="u">${unit}</span>` : "";
+      return `${Number(v).toFixed(nd)}${u}`;
+    }
+
+    async function refreshKpis() {
+      try {
+        const r = await fetch(`${base()}/ui/kpis`);
+        if (!r.ok) throw new Error("kpis");
+        const k = await r.json();
+        $("kpiP50").innerHTML = fmtSec(k.latency_p50_s);
+        $("kpiP90").innerHTML = fmtSec(k.latency_p90_s);
+        $("kpiP99").innerHTML = fmtSec(k.latency_p99_s);
+        $("kpiTps").innerHTML = fmtNum(k.tokens_per_second, 1, "tok/s");
+        $("kpiRps").innerHTML = fmtNum(k.throughput_rps, 3, "req/s");
+        const errLabel = k.requests_total
+          ? `${k.errors_total} <span class="u">(${((k.error_ratio || 0) * 100).toFixed(1)}%)</span>`
+          : "0";
+        $("kpiErr").innerHTML = errLabel;
+        $("kpiCost").innerHTML = fmtNum(k.cost_usd_per_hour, 2, "USD");
+        const dest = isAwsDest() ? "AWS (pod gateway)" : "Local (este proceso)";
+        $("kpiNote").textContent =
+          `KPIs · ${dest} · ventana ${k.window_s || "?"}s · req=${k.requests_total || 0}`;
+      } catch (_) {
+        ["kpiP50", "kpiP90", "kpiP99", "kpiTps", "kpiRps", "kpiErr", "kpiCost"].forEach((id) => {
+          $(id).textContent = "—";
+        });
+        $("kpiNote").textContent =
+          "KPIs no disponibles en este Base URL (¿imagen antigua en EKS? Usa Local o redeploy).";
+      }
+    }
+
+    async function refreshStatus() {
+      const dot = $("healthDot");
+      const text = $("healthText");
+      try {
+        const [hRes, cRes] = await Promise.all([
+          fetch(`${base()}/healthz`),
+          fetch(`${base()}/ui/config`).catch(() => null),
+        ]);
+        const j = await hRes.json();
+        if (hRes.ok && j.status === "ok") {
+          dot.className = "status-dot ok";
+          text.textContent = `API ok · v${j.version || "?"}`;
+        } else {
+          throw new Error("health fail");
+        }
+        if (cRes && cRes.ok) {
+          runtime = await cRes.json();
+          applyGpuUi();
+          if (isAwsDest() && runtime.auth_required && !$("apiKey").value.trim()) {
+            $("hint").textContent = "AWS exige API key";
+          }
+        } else {
+          applyGpuUi();
+        }
+        await refreshKpis();
+      } catch (e) {
+        dot.className = "status-dot bad";
+        text.textContent = "API no reachable — revisa destino / Base URL";
+        $("gpuText").textContent = "GPU: desconocido";
+        await refreshKpis();
+      }
+    }
+
+    async function loadModels() {
+      saveCreds();
+      $("hint").textContent = "";
+      try {
+        const r = await fetch(`${base()}/v1/models`, { headers: authHeaders() });
+        const j = await r.json();
+        if (!r.ok) {
+          $("hint").textContent = j.detail || j.error?.message || `HTTP ${r.status}`;
+          return;
+        }
+        const sel = $("model");
+        const cur = sel.value;
+        const ids = (j.data || []).map((m) => m.id);
+        if (ids.length) {
+          sel.innerHTML = "";
+          for (const id of ids) {
+            const o = document.createElement("option");
+            o.value = id;
+            o.textContent = id;
+            sel.appendChild(o);
+          }
+          const auto = document.createElement("option");
+          auto.value = "auto";
+          auto.textContent = "auto (router)";
+          sel.appendChild(auto);
+          if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+        }
+        addMsg("system", `Modelos: ${(ids.length ? ids : ["(vacío)"]).join(", ")}`);
+      } catch (e) {
+        $("hint").textContent = String(e.message || e);
+      }
+    }
+
+    async function sendChat(ev) {
+      ev.preventDefault();
+      saveCreds();
+      $("hint").textContent = "";
+      if (awsChatBlocked()) {
+        $("hint").textContent = "AWS bloqueado hasta cuota GPU. Cambia a Local.";
+        return;
+      }
+      if ($("compute").value === "gpu" && !runtime.gpu_enabled) {
+        $("hint").textContent = "GPU aún no disponible (cuota / ENABLE_GPU)";
+        return;
+      }
+      const content = $("prompt").value.trim();
+      if (!content) return;
+      $("prompt").value = "";
+      addMsg("user", content);
+      const out = addMsg("assistant", "…");
+      $("send").disabled = true;
+
+      let model = $("model").value;
+      let maxTokens = Number($("maxTokens").value) || 256;
+      if ($("compute").value === "gpu" && runtime.gpu_enabled) {
+        if (model === "llama3.2") model = "auto";
+        maxTokens = Math.max(maxTokens, 512);
+      }
+
+      const body = {
+        model,
+        messages: [{ role: "user", content }],
+        max_tokens: maxTokens,
+        stream: true,
+      };
+
+      try {
+        const r = await fetch(`${base()}/v1/chat/completions`, {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify(body),
+        });
+        if (!r.ok) {
+          let err = `HTTP ${r.status}`;
+          try {
+            const j = await r.json();
+            err = j.error?.message || j.detail || err;
+          } catch (_) {}
+          out.textContent = err;
+          out.parentElement.classList.add("err");
+          return;
+        }
+        const reader = r.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        let full = "";
+        out.textContent = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const parts = buf.split("\n");
+          buf = parts.pop() || "";
+          for (const line of parts) {
+            const s = line.trim();
+            if (!s.startsWith("data:")) continue;
+            const data = s.slice(5).trim();
+            if (data === "[DONE]") continue;
+            try {
+              const j = JSON.parse(data);
+              if (j.error) {
+                full += `\n[${j.error.message || "error"}]`;
+              } else {
+                const delta = j.choices?.[0]?.delta?.content || "";
+                full += delta;
+              }
+              out.textContent = full || "…";
+              log.scrollTop = log.scrollHeight;
+            } catch (_) {}
+          }
+        }
+        if (!full) out.textContent = "(sin respuesta)";
+      } catch (e) {
+        out.textContent = String(e.message || e);
+      } finally {
+        $("send").disabled = false;
+        $("prompt").focus();
+        refreshKpis();
+      }
+    }
+
+    $("form").addEventListener("submit", sendChat);
+    $("btnModels").addEventListener("click", loadModels);
+    $("btnClear").addEventListener("click", async () => {
+      log.innerHTML = "";
+      ["kpiP50", "kpiP90", "kpiP99", "kpiTps", "kpiRps", "kpiErr", "kpiCost"].forEach((id) => {
+        $(id).textContent = "—";
+      });
+      $("kpiNote").textContent = "KPIs reiniciados…";
+      try {
+        const r = await fetch(`${base()}/ui/kpis/reset`, { method: "POST" });
+        if (r.ok) {
+          const k = await r.json();
+          $("kpiP50").innerHTML = fmtSec(k.latency_p50_s);
+          $("kpiP90").innerHTML = fmtSec(k.latency_p90_s);
+          $("kpiP99").innerHTML = fmtSec(k.latency_p99_s);
+          $("kpiTps").innerHTML = fmtNum(k.tokens_per_second, 1, "tok/s");
+          $("kpiRps").innerHTML = fmtNum(k.throughput_rps, 3, "req/s");
+          $("kpiErr").innerHTML = "0";
+          $("kpiCost").innerHTML = fmtNum(k.cost_usd_per_hour, 2, "USD");
+          $("kpiNote").textContent = "KPIs reiniciados · ventana nueva (tras Limpiar chat)";
+        } else {
+          $("kpiNote").textContent = "Chat limpio · no se pudo resetear KPIs en el servidor";
+        }
+      } catch (_) {
+        $("kpiNote").textContent = "Chat limpio · KPIs locales en — (sin reset remoto)";
+      }
+    });
+    $("apiKey").addEventListener("change", saveCreds);
+    $("baseUrl").addEventListener("change", () => { saveCreds(); refreshStatus(); });
+    $("compute").addEventListener("change", saveCreds);
+    $("btnLocal").addEventListener("click", () => setDest("local"));
+    $("btnAws").addEventListener("click", () => setDest("aws"));
+
+    (async () => {
+      try {
+        const r = await fetch(`${window.location.origin}/ui/config`);
+        if (r.ok) runtime = await r.json();
+      } catch (_) {}
+      applyGpuUi();
+      const savedDest = localStorage.getItem(LS_DEST);
+      const savedUrl = localStorage.getItem(LS_URL);
+      if (savedUrl) {
+        $("baseUrl").value = savedUrl;
+        const isAws = /nip\.io|amazonaws|\.eks\./i.test(savedUrl) || savedDest === "aws";
+        $("btnLocal").classList.toggle("active", !isAws);
+        $("btnAws").classList.toggle("active", isAws);
+        $("apiKeyWrap").style.display = isAws ? "" : "none";
+      } else if (savedDest === "aws" || /nip\.io/i.test(window.location.host)) {
+        setDest("aws");
+      } else {
+        setDest("local");
+      }
+      const savedCompute = localStorage.getItem(LS_COMPUTE);
+      if (savedCompute === "gpu" && runtime.gpu_enabled) $("compute").value = "gpu";
+      await refreshStatus();
+      setInterval(refreshKpis, 5000);
+      addMsg("system", "Elige Local o AWS. API key solo hace falta en AWS. Los KPIs del header son del Base URL activo.");
+    })();
+  </script>
+</body>
+</html>

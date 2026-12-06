@@ -34,12 +34,25 @@ class LLMService:
         default_model: str,
         allowed_models: list[str],
         model_aliases: dict[str, str] | None = None,
+        *,
+        router_enabled: bool = False,
+        router_default_auto: bool = False,
+        router_small_model: str = "llama3.2",
+        router_large_model: str = "qwen2.5:7b",
+        router_char_threshold: int = 800,
+        router_max_tokens_threshold: int = 256,
     ) -> None:
         self._backend = backend
         self._limiter = limiter
         self._default_model = default_model
         self._allowed = set(allowed_models)
         self._aliases = model_aliases or {}
+        self._router_enabled = router_enabled
+        self._router_default_auto = router_default_auto
+        self._router_small = router_small_model
+        self._router_large = router_large_model
+        self._router_char_threshold = router_char_threshold
+        self._router_max_tokens_threshold = router_max_tokens_threshold
 
     @property
     def backend(self) -> LLMBackend:
@@ -53,9 +66,38 @@ class LLMService:
     def aliases(self) -> dict[str, str]:
         return dict(self._aliases)
 
-    def resolve_model(self, requested: str | None) -> str:
-        model = (requested or self._default_model).removesuffix(":latest")
+    def resolve_model(
+        self,
+        requested: str | None,
+        *,
+        prompt_chars: int = 0,
+        max_tokens: int | None = None,
+    ) -> str:
+        """Resuelve alias y, si aplica, el Inference Router (auto → small|large)."""
+        raw = requested
+        if raw is None and self._router_enabled and self._router_default_auto:
+            raw = "auto"
+        model = (raw or self._default_model).removesuffix(":latest")
         model = self._aliases.get(model, model)
+
+        if self._router_enabled and model == "auto":
+            use_large = (
+                prompt_chars >= self._router_char_threshold
+                or (max_tokens is not None and max_tokens >= self._router_max_tokens_threshold)
+            )
+            model = self._router_large if use_large else self._router_small
+            log.info(
+                "inference_router",
+                extra={
+                    "extra_fields": {
+                        "tier": "large" if use_large else "small",
+                        "model": model,
+                        "prompt_chars": prompt_chars,
+                        "max_tokens": max_tokens,
+                    }
+                },
+            )
+
         if self._allowed and model not in self._allowed:
             raise ModelNotAllowedError(model)
         return model

@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import ServiceDep, SettingsDep, verify_api_key
+from app.api.deps import GuardrailsDep, ServiceDep, SettingsDep, verify_api_key
 from app.backends.base import BackendError
 from app.domain import ChatQuery
 from app.schemas import (
@@ -20,6 +20,7 @@ from app.schemas import (
     ModelList,
     Usage,
 )
+from app.services.guardrails import Guardrails
 from app.services.llm_service import LLMService
 
 router = APIRouter(prefix="/v1", tags=["llm"], dependencies=[Depends(verify_api_key)])
@@ -34,8 +35,19 @@ async def list_models(service: ServiceDep) -> ModelList:
 
 
 @router.post("/chat/completions", response_model=ChatCompletionResponse)
-async def chat_completions(body: ChatCompletionRequest, service: ServiceDep, settings: SettingsDep):
-    model = service.resolve_model(body.model)
+async def chat_completions(
+    body: ChatCompletionRequest,
+    service: ServiceDep,
+    settings: SettingsDep,
+    guardrails: GuardrailsDep,
+):
+    guardrails.check_input([m.content or "" for m in body.messages])
+    prompt_chars = sum(len(m.content or "") for m in body.messages)
+    model = service.resolve_model(
+        body.model,
+        prompt_chars=prompt_chars,
+        max_tokens=body.max_tokens,
+    )
     query = body.to_query(model, settings.max_tokens_limit)
     completion_id = f"chatcmpl-{uuid.uuid4().hex}"
     created = int(time.time())
@@ -43,19 +55,20 @@ async def chat_completions(body: ChatCompletionRequest, service: ServiceDep, set
     if body.stream:
         await service.reserve_slot()  # 429 inmediato si no hay capacidad
         return StreamingResponse(
-            _sse(service, query, completion_id, created),
+            _sse(service, query, completion_id, created, guardrails),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
     result = await service.complete(query)
+    content = guardrails.filter_output(result.content)
     return ChatCompletionResponse(
         id=completion_id,
         created=created,
         model=result.model,
         choices=[
             Choice(
-                message=ChatMessageOut(content=result.content),
+                message=ChatMessageOut(content=content),
                 finish_reason=result.finish_reason,
             )
         ],
@@ -68,7 +81,11 @@ async def chat_completions(body: ChatCompletionRequest, service: ServiceDep, set
 
 
 async def _sse(
-    service: LLMService, query: ChatQuery, completion_id: str, created: int
+    service: LLMService,
+    query: ChatQuery,
+    completion_id: str,
+    created: int,
+    guardrails: Guardrails,
 ) -> AsyncIterator[str]:
     def event(delta: dict, finish: str | None = None, usage: dict | None = None) -> str:
         chunk = {
@@ -86,7 +103,7 @@ async def _sse(
     try:
         async for chunk in service.stream(query):
             if chunk.delta:
-                yield event({"content": chunk.delta})
+                yield event({"content": guardrails.filter_output(chunk.delta)})
             if chunk.finish_reason:
                 yield event(
                     {},

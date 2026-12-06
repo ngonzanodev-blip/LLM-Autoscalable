@@ -974,6 +974,15 @@ data:
           "type": "prometheus",
           "uid": "${datasource}"
          },
+         "expr": "llm:errors_per_second{namespace=\"$namespace\"}",
+         "legendFormat": "errors/s"
+        },
+        {
+         "refId": "C",
+         "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+         },
          "expr": "sum(rate(llm_rejected_requests_total{namespace=\"$namespace\"}[1m]))",
          "legendFormat": "429/s"
         }

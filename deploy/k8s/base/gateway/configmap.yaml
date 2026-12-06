@@ -16,3 +16,8 @@ data:
   LLM_QUEUE_TIMEOUT_S: "2"
   LLM_REQUEST_TIMEOUT_S: "300"
   LLM_MAX_TOKENS_LIMIT: "2048"
+  # false hasta ENABLE_GPU=true (cuota AWS). La UI lee /ui/config y habilita perfil GPU.
+  LLM_GPU_ENABLED: "false"
+  LLM_PUBLIC_API_URL: "https://llm.3.12.10.204.nip.io"
+  # Costo estimado cluster CPU (UI KPIs); con GPU sumar g5 (~1 USD/h).
+  LLM_COST_USD_PER_HOUR: "0.48"

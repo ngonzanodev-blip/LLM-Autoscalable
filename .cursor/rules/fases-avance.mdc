@@ -1,0 +1,16 @@
+---
+description: Avance del proyecto en docs/steps.md; preguntar antes de elegir
+alwaysApply: true
+---
+
+# Avance en docs/steps.md
+
+Al completar, avanzar o bloquear cualquier requisito de `project.md`:
+
+1. **Actualiza `docs/steps.md` en el mismo turno** (archivo principal de avance).
+2. Usa tablas con columnas:
+   `# | Requisito | ¿Se hizo? | Evidencia | Observación / por qué`
+3. Si **hay algo que elegir** (modelos Llama/Gemma/Mistral/Qwen u otras opciones del enunciado), **pregunta primero** y espera la respuesta del usuario antes de implementar o cambiar la decisión.
+4. En **Observación / por qué**, explica bloqueos (p. ej. cuota GPU = 0) o por qué un ítem es parcial/N/A.
+5. Mantén también `docs/fases.md` alineado cuando el cambio sea grande; el detalle operativo por paso vive en `steps.md`.
+6. Enlaza evidencias (`docs/evidence/`, `PATTERNS.md`, `DOCKER.md`, URL de la API).

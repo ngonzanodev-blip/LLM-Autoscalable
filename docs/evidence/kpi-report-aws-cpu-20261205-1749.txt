@@ -1,0 +1,27 @@
+
+ KPIs — namespace llm  (http://127.0.0.1:9090)
+ --------------------------------------------------------
+ Tokens/s por pod de inferencia   0.2 tok/s
+ Tokens/s total servido           0.5 tok/s
+ Réplicas de inferencia listas    2
+ Latencia P50                     27.50 s
+ Latencia P90                     69.14 s
+ Latencia P99                     87.91 s
+ TTFT P50 / P99                   20.00 s / 58.80 s
+ GPU Utilization (promedio)       sin datos
+ Throughput                       0.000 req/s
+ Ratio de error                   0.0000
+ Ratio de rechazo (429)           0.0000
+ Nodos GPU                        0
+ Costo GPU nodes / hora           0.00 USD/h
+ Costo clúster total / hora       0.48 USD/h
+ Costo por 1M tokens              275.00 USD
+
+ Por modelo:
+  modelo           req/s   P99 (s)  gen tok/s
+  gemma3:4b        0.000     44.70        7.5
+  llama3.2         0.000     59.70        7.5
+  mistral          0.000     89.10        3.5
+  qwen2.5:7b       0.000       nan        nan
+
+ Por pod de inferencia (GPU %):

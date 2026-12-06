@@ -19,7 +19,12 @@ helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
 helm repo update
 
 step "metrics-server (requerido por VPA y kubectl top)"
-helm upgrade --install metrics-server metrics-server/metrics-server -n kube-system --wait
+# EKS ya puede traerlo como managed addon (managed-by=EKS). No reinstalar con Helm.
+if kubectl -n kube-system get deploy metrics-server >/dev/null 2>&1; then
+  echo "  metrics-server ya presente (addon EKS o release previo); se omite Helm"
+else
+  helm upgrade --install metrics-server metrics-server/metrics-server -n kube-system --wait
+fi
 
 step "Cluster Autoscaler (añade/quita nodos EC2 según pods Pending)"
 helm upgrade --install cluster-autoscaler autoscaler/cluster-autoscaler -n kube-system \

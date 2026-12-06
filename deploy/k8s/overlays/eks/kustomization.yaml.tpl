@@ -19,6 +19,13 @@ images:
     newName: __REG__/llm-inference
     newTag: "__INFERENCE_TAG__"
 
+configMapGenerator:
+  - name: llm-gateway-config
+    behavior: merge
+    literals:
+      - LLM_GPU_ENABLED=__GPU_ENABLED__
+      - LLM_PUBLIC_API_URL=https://__DOMAIN__
+
 patches:
   - target: { kind: Ingress, name: llm-gateway }
     patch: |-

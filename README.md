@@ -1,169 +1,242 @@
 # LLM Autoscalable
 
-API LLM en Python (FastAPI, **OpenAI-compatible**) sobre modelos open-source (Ollama:
-`llama3.2`, `llama3.1`, `mistral`, `phi3:mini`), servida en Kubernetes con autoscaling de GPU:
-**HPA · VPA · NVIDIA GPU Operator · Pod Anti-Affinity · Canary (Argo Rollouts)**.
+API LLM open-source autoscalable en **Amazon EKS**: gateway FastAPI + Ollama (multi-modelo Q4), con HPA/canary, observabilidad y CI/CD.
 
-Arquitectura detallada: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+**API (si ya está desplegado):** https://llm.3.12.10.204.nip.io · `GET /healthz`  
+**UI chat:** https://llm.3.12.10.204.nip.io/ (pega la API key en el formulario)
 
+---
+
+## Stack
+
+| Capa | Tecnología |
+|------|------------|
+| API / gateway | **FastAPI** (Python 3.12), compatible OpenAI (`/v1/chat/completions`, `/v1/models`) |
+| Inferencia | **Ollama** · modelos GGUF **Q4** |
+| Modelo principal | **Llama 3.2** (`llama3.2`); secundarios: Gemma, Mistral, Qwen |
+| Contenedores | Docker multi-stage · imágenes en **Amazon ECR** |
+| Orquestación | **Amazon EKS** (`us-east-2`, cluster `llm-prod`) · namespace `llm` |
+| Edge | NGINX Ingress + **cert-manager** (TLS) · dominio **nip.io** |
+| Deploy app | **Kustomize** + **Argo Rollouts** (canary) |
+| Plataforma | **Helm** (Prometheus, Ingress, VPA, External Secrets, Metrics Server, …) |
+| Autoscaling | HPA (gateway + inference) · VPA · Cluster Autoscaler |
+| Secretos | **AWS Secrets Manager** + External Secrets Operator |
+| CI/CD | **CodeBuild** → ECR → `kubectl apply -k` → canary → loadtest/k6 |
+| Observabilidad | Prometheus + Grafana · PodMonitors · alertas KPI |
+| GPU (diseño) | Node group **g5** (A10G) · NVIDIA GPU Operator · DCGM · HPA por `gpu_utilization` |
+| Local | Ollama en host + `make run` · UI en http://localhost:8000/ |
+
+Patrones en el gateway: **Inference Router** (`model=auto`), **Guardrails** y límites de contexto. Detalle: [docs/PATTERNS.md](docs/PATTERNS.md) · [docs/MODEL.md](docs/MODEL.md).
+
+---
+
+## Arquitectura
+
+Flujo de datos:
+
+```text
+Cliente / SDK OpenAI
+        │ HTTPS
+        ▼
+NGINX Ingress (+ TLS)
+        │
+        ▼
+Gateway FastAPI  ── auth, router, guardrails, rate limits
+        │  :11434
+        ▼
+Ollama (inference)  ── Llama / Gemma / Mistral / Qwen (Q4)
 ```
-gateway/        API Python (FastAPI) + tests + Dockerfile
-inference/      Imagen Ollama con el modelo incluido + warm-up
-deploy/
-  platform/     Helm values + install.sh (GPU Operator, Prometheus, adapter, VPA, Argo, NGINX)
-  aws/          Scripts EKS (01 infra · 02 plataforma · 03 imágenes · 04 deploy · 99 destroy)
-  k8s/base/     Manifiestos (Rollouts, HPA, VPA, PDB, NetworkPolicy, PodMonitor, Analysis)
-  k8s/components/argo-rollouts/  Config de kustomize para Argo Rollouts
-  k8s/overlays/ dev (sin GPU) · prod (GPU) · eks (generado por los scripts)
-```
 
-## 1. Local (con el Ollama ya instalado)
+Alrededor del path de request:
+
+- **Control de despliegue:** Argo Rollouts (canary) sobre gateway e inference.  
+- **Escala:** HPA por carga; Cluster Autoscaler en nodos; VPA en gateway.  
+- **Config / secretos:** ConfigMap + API keys desde Secrets Manager.  
+- **Métricas:** Prometheus scrapea gateway/inference; Grafana para P50/P90/P99, tok/s, errores.  
+- **Plano GPU:** node pool `g5` + GPU Operator + DCGM (activo solo con `ENABLE_GPU=true` y cuota &gt; 0; hoy el cluster corre en **CPU** por cuota G/VT = 0).
+
+Sin service mesh ni RAG (fuera del caso de uso de serving).
+
+Diagramas Mermaid y capas completas: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · pipeline E2E: [docs/PIPELINE.md](docs/PIPELINE.md).
+
+---
+
+## Desplegar desde una Mac nueva
+
+Pasos de cero a cluster + API. Región fija del proyecto: **`us-east-2`**.
+
+### 0. Requisitos de sistema
+
+- macOS con terminal
+- Cuenta AWS con permisos EKS/ECR/EC2/IAM/Secrets Manager/CodeBuild
+- ~30–60 min la primera vez (EKS); el build de la imagen de inferencia (~14 GB) puede tardar más en CodeBuild
+
+### 1. Herramientas (Homebrew)
 
 ```bash
-ollama serve                       # en otra terminal
+# Si no tienes Homebrew:
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+# Sigue las instrucciones que imprime brew (PATH en zsh).
+
+brew install awscli kubectl eksctl helm docker jq git python@3.12
+# Docker Desktop o Colima (elige uno):
+brew install --cask docker   # o: brew install colima docker && colima start
+
+# kubectl argo rollouts plugin (canary)
+brew install argoproj/tap/kubectl-argo-rollouts
+
+# Asegura PATH (Apple Silicon suele necesitar esto)
+echo 'export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"' >> ~/.zprofile
+source ~/.zprofile
+
+aws --version && kubectl version --client && eksctl version && helm version
+```
+
+Si `brew` no es tuyo o falla por permisos, instala los binarios en `~/.local/bin` y deja ese directorio en el `PATH` (mismo patrón que arriba).
+
+### 2. Clonar el repo
+
+```bash
+git clone <URL-de-este-repo> LLM-Autoscalable
+cd LLM-Autoscalable
+```
+
+### 3. Autenticación AWS
+
+```bash
+export AWS_REGION=us-east-2
+export AWS_DEFAULT_REGION=us-east-2
+
+# Login interactivo (AWS CLI v2 con AWS IAM Identity Center / o access keys)
+aws configure --profile dev
+# o, si usáis SSO / aws login en vuestra org:
+# aws login --profile dev
+
+export AWS_PROFILE=dev
+aws sts get-caller-identity
+# Anota el Account ID (12 dígitos)
+```
+
+### 4. Configurar el proyecto
+
+```bash
+cp deploy/aws/config.env.example deploy/aws/config.env
+```
+
+Edita `deploy/aws/config.env`:
+
+| Variable | Qué poner |
+|----------|-----------|
+| `AWS_ACCOUNT_ID` | Tu Account ID (paso 3) |
+| `AWS_REGION` | `us-east-2` |
+| `LETSENCRYPT_EMAIL` | Tu email (certificados TLS) |
+| `ENABLE_GPU` | `false` al inicio (sin cuota GPU) |
+| `DOMAIN` | `auto` (nip.io sin comprar dominio) |
+
+```bash
+# Carga variables en la shell actual
+set -a && source deploy/aws/config.env && set +a
+export AWS_PROFILE=dev
+```
+
+### 5. Desplegar (orden obligatorio)
+
+```bash
+# 1) ECR + Secrets Manager + clúster EKS (CPU). ~20 min la primera vez
+./deploy/aws/01-setup-aws.sh
+
+# 2) Plataforma: Ingress, Prometheus, Argo Rollouts, VPA, CA, cert-manager...
+./deploy/aws/02-install-platform.sh
+
+# 3) Build imágenes → ECR (CodeBuild). Inference es pesada (~14 GB)
+./deploy/aws/03-build-push.sh
+
+# 4) App: Kustomize + Argo Rollouts + health checks
+./deploy/aws/04-deploy.sh
+```
+
+Al final, `04-deploy.sh` imprime la URL `https://llm.<IP>.nip.io`.
+
+**Alternativa orquestada** (después de tener `config.env` y AWS auth):
+
+```bash
+./scripts/ci-pipeline.sh
+```
+
+### 6. Verificar
+
+```bash
+export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+export AWS_PROFILE=dev AWS_REGION=us-east-2
+
+aws eks update-kubeconfig --name llm-prod --region us-east-2
+
+kubectl -n llm get pods,ingress,hpa
+
+# Health (sustituye el dominio que te dio el paso 4)
+curl -sk https://llm.<IP>.nip.io/healthz
+
+# Chat
+KEY=$(aws secretsmanager get-secret-value --secret-id llm-gateway/api-keys \
+  --query SecretString --output text \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)[0])")
+
+curl -sk https://llm.<IP>.nip.io/v1/chat/completions \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"llama3.2","messages":[{"role":"user","content":"hola"}],"max_tokens":32}'
+```
+
+### 7. (Opcional) Tests locales del gateway
+
+```bash
 make install
-cp gateway/.env.example gateway/.env
-make run                           # http://localhost:8000/docs
 make test
 ```
 
-```bash
-curl localhost:8000/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"model":"llama3.2","messages":[{"role":"user","content":"Hola"}]}'
+### 8. (Opcional) GPU más adelante
 
-# streaming SSE
-curl -N localhost:8000/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"messages":[{"role":"user","content":"Cuenta hasta 5"}],"stream":true}'
-```
+Cuando la cuota *Running On-Demand G and VT* sea &gt; 0:
 
-Con el SDK de OpenAI:
+1. En `config.env`: `ENABLE_GPU=true` (opcional `GPU_SPOT=true`)
+2. Re-ejecutar `01` → `02` → `04`  
+Detalle: [docs/GPU.md](docs/GPU.md)
 
-```python
-from openai import OpenAI
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="dev-key")
-r = client.chat.completions.create(model="llama3.2", messages=[{"role": "user", "content": "Hola"}])
-print(r.choices[0].message.content)
-```
-
-## 2. Kubernetes
+### 9. Destruir (cuidado)
 
 ```bash
-# 1) Plataforma (una vez por clúster)
-make platform                        # o SKIP_GPU=1 ./deploy/platform/install.sh en local
-
-# 2) Imágenes
-make build REGISTRY=ghcr.io/mi-org MODEL=llama3.2
-docker push ghcr.io/mi-org/llm-gateway:1.0.0
-docker push ghcr.io/mi-org/llm-inference:llama3.2-v1
-
-# 3) Despliegue
-make deploy ENV=prod                 # o ENV=dev (CPU, namespace llm-dev)
-
-# 4) Observar autoscaling
-kubectl -n llm get hpa,vpa
-kubectl get --raw "/apis/custom.metrics.k8s.io/v1beta1/namespaces/llm/pods/*/llm_inflight_requests"
+./deploy/aws/99-destroy.sh
 ```
 
-### Canary
+---
+
+## Redeploy rápido (Mac ya configurada)
 
 ```bash
-kubectl argo rollouts set image llm-gateway gateway=ghcr.io/mi-org/llm-gateway:1.1.0 -n llm
-make canary-status ENV=prod          # 10% → 25% → 50% → 100%, análisis automático
-make abort ENV=prod                  # rollback manual si hace falta
+export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+export AWS_PROFILE=dev AWS_REGION=us-east-2
+set -a && source deploy/aws/config.env && set +a
+
+./scripts/ci-pipeline.sh --skip-build   # solo si las imágenes ya están en ECR
+# o con build: ./scripts/ci-pipeline.sh
+
+make loadtest URL=https://llm.<IP>.nip.io
 ```
 
-Cambiar de modelo = canary de inferencia:
+---
 
-```bash
-make build-inference MODEL=llama3.1
-kubectl argo rollouts set image llm-inference ollama=ghcr.io/mi-org/llm-inference:llama3.1-v1 -n llm
-```
+## Documentación
 
-## Configuración (variables `LLM_*`)
+**Índice:** [docs/README.md](docs/README.md)
 
-| Variable | Default | Descripción |
-|---|---|---|
-| `LLM_BACKEND` | `ollama` | `ollama` u `openai` (vLLM/TGI) |
-| `LLM_BACKEND_URL` | `http://localhost:11434` | URL del motor de inferencia |
-| `LLM_DEFAULT_MODEL` | `llama3.2` | Modelo si la petición no indica uno |
-| `LLM_ALLOWED_MODELS` | `["llama3.2",...]` | Lista blanca (JSON) |
-| `LLM_MAX_CONCURRENCY` | `32` | Peticiones simultáneas por pod |
-| `LLM_QUEUE_TIMEOUT_S` | `2` | Espera máxima por slot antes de 429 |
-| `LLM_MAX_TOKENS_LIMIT` | `4096` | Tope de `max_tokens` |
-| `LLM_API_KEYS` | `[]` | API keys (JSON). Vacío = sin auth |
+| Para… | Empieza aquí |
+|-------|----------------|
+| Usar la API | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) |
+| Operar el cluster | [docs/ADMIN_GUIDE.md](docs/ADMIN_GUIDE.md) |
+| Avance del enunciado | [docs/steps.md](docs/steps.md) |
+| Autoevaluación (100 pts) | [docs/EVALUATION.md](docs/EVALUATION.md) |
+| Exponer (tabla evaluación 12 pts) | [docs/GUIA_PRESENTACION.md](docs/GUIA_PRESENTACION.md) |
+| Antes/mientras al abrir cada archivo | [docs/GUIA_EXPLICAR_ARCHIVOS.md](docs/GUIA_EXPLICAR_ARCHIVOS.md) |
+| Arquitectura / patrones | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/PATTERNS.md](docs/PATTERNS.md) |
 
-Antes de producción: reemplaza `ghcr.io/your-org`, `llm.your-domain.com` y el `ClusterSecretStore`.
-
-## 3. AWS (EKS)
-
-> **Región: `us-east-2`.** La SCP de la Organization bloquea EKS/ECR/EC2/CloudFormation en las
-> demás regiones. Cuotas en us-east-2: Standard = 16 vCPU (`CPU_MAX=4` × m6i.xlarge),
-> G and VT (GPU) = solicitada 8 vCPU.
-
-### 3.1 Preparar la máquina (una vez)
-
-```bash
-# Mac Apple Silicon: usa la AWS CLI de Homebrew (ARM). El instalador x86 de /usr/local/bin/aws
-# no funciona sin Rosetta y rompe también kubectl (aws eks get-token).
-brew install awscli eksctl kubectl helm gh argoproj/tap/kubectl-argo-rollouts
-which aws                              # debe ser /opt/homebrew/bin/aws
-
-gh repo clone ngonzanodev-blip/LLM-Autoscalable && cd LLM-Autoscalable
-make install && make test              # venv + tests del gateway
-
-aws login                              # sesión en la cuenta destino
-aws sts get-caller-identity            # comprueba la cuenta
-
-cp deploy/aws/config.env.example deploy/aws/config.env
-# edita deploy/aws/config.env: AWS_ACCOUNT_ID y LETSENCRYPT_EMAIL (región y tamaños ya vienen listos)
-```
-
-### 3.2 Desplegar (en orden)
-
-```bash
-./deploy/aws/01-setup-aws.sh        # ECR, Secrets Manager, clúster EKS (~20 min). Idempotente
-./deploy/aws/02-install-platform.sh # Cluster Autoscaler, NGINX/NLB, Prometheus, adapter, VPA, Argo, cert-manager, ESO (+ GPU Operator)
-./deploy/aws/03-build-push.sh       # imágenes -> ECR vía AWS CodeBuild (BUILD_MODE=local para construir en tu máquina)
-./deploy/aws/04-deploy.sh           # overlay eks + despliegue (dominio automático llm.<IP>.nip.io)
-```
-
-Si el clúster **ya existe** (creado desde otra máquina), basta con conectar `kubectl`:
-
-```bash
-aws eks update-kubeconfig --name llm-prod --region us-east-2
-kubectl get nodes -L role,node.kubernetes.io/instance-type
-```
-
-### 3.3 Operación
-
-```bash
-# API key del gateway (guardada en Secrets Manager)
-aws secretsmanager get-secret-value --secret-id llm-gateway/api-keys --region us-east-2 \
-  --query SecretString --output text
-
-kubectl -n llm get pods,hpa,vpa                          # estado y autoscaling
-kubectl argo rollouts get rollout llm-gateway -n llm     # canary
-
-# Build de imágenes: estado / logs en CodeBuild
-aws codebuild list-builds-for-project --project-name llm-image-build --region us-east-2 --max-items 1
-aws logs tail /aws/codebuild/llm-image-build --region us-east-2 --since 1h
-
-# Cuota de GPU (Running On-Demand G and VT instances)
-aws service-quotas get-service-quota --service-code ec2 --quota-code L-DB2E81BA \
-  --region us-east-2 --query Quota.Value
-
-./deploy/aws/99-destroy.sh          # elimina el clúster (~0,55 USD/h encendido). ECR y secretos se conservan
-```
-
-**Dos fases**: con `ENABLE_GPU=false` todo corre en CPU (Ollama en CPU) para validar HPA, VPA,
-canary y anti-affinity. Cuando se aprueba la cuota *Running On-Demand G and VT instances*,
-pon `ENABLE_GPU=true` y re-ejecuta 01, 02 y 04: se añade el node group `g5.xlarge` y el GPU Operator.
-
-### 3.4 Estado actual (2026-12-05)
-
-- [x] 01 — clúster `llm-prod` creado en us-east-2 (2 × m6i.xlarge), ECR, Secrets Manager
-- [ ] 02 — plataforma
-- [ ] 03 — imágenes: el build de `llm-inference` falló en CodeBuild durante `ollama pull`
-      (tras "verifying sha256 digest"); `llm-gateway` aún no se subió. Diagnosticar y relanzar
-- [ ] 04 — despliegue
-- [ ] GPU — pendiente de aprobación de cuota en us-east-2
+Enunciado: [project.md](project.md)

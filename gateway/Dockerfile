@@ -12,7 +12,13 @@ RUN pip install .
 # ---------- runtime: imagen mínima, sin toolchain, usuario no-root ----------
 FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/opt/venv/bin:$PATH"
-RUN groupadd --gid 10001 app && useradd --uid 10001 --gid app --no-create-home app
+# Parches OS (openssl/zstd HIGH reportados por Trivy) sin toolchain de build.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 app \
+    && useradd --uid 10001 --gid app --no-create-home app
 WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
 COPY --chown=app:app app ./app

@@ -15,6 +15,7 @@ spec:
     # 1) Tasa de éxito >= 99%
     - name: success-rate
       interval: 1m
+      count: "3"
       failureLimit: 2
       # Sin tráfico (NaN) no se considera fallo.
       successCondition: len(result) == 0 || isNaN(result[0]) || result[0] >= 0.99
@@ -28,6 +29,7 @@ spec:
     # 2) Latencia p95 por debajo de 30s (respuestas no-streaming)
     - name: p95-latency
       interval: 1m
+      count: "3"
       failureLimit: 2
       successCondition: len(result) == 0 || isNaN(result[0]) || result[0] < 30
       provider:
@@ -38,6 +40,7 @@ spec:
     # 3) Tiempo hasta primer token p95 por debajo de 5s (experiencia en streaming)
     - name: p95-ttft
       interval: 1m
+      count: "3"
       failureLimit: 2
       successCondition: len(result) == 0 || isNaN(result[0]) || result[0] < 5
       provider:
